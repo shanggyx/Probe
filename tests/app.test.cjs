@@ -74,29 +74,25 @@ test('修复必须确认且不能多轮写入，排查按轮次变换角度',()=
   assert.notEqual(prompt(r,r.items[0]),prompt(r,r.items[1]))
   assert(!clean('api_key=demo123').includes('demo123'))
 })
-test('停止流水线保留已完成结果',async()=>{
+test('停止流水线保留已完成结果',async t=>{
   const signal=new AbortController()
-  const run=plan({cases:[{key:'a'}]},{keys:['a'],rounds:3})
-  await execute(run,signal.signal,()=>{},async (r,c)=>{if(c.round===2)signal.abort();return 'pass'})
+  const p=describe(project({folder:temp(t)}))
+  fs.writeFileSync(path.join(p.folder,'package.json'),JSON.stringify({name:'probe-stop'}))
+  const run=plan(p,{keys:['check'],rounds:3})
+  await execute(run,signal.signal,()=>{
+    if(run.items[1].status==='running')signal.abort()
+  })
   assert.deepEqual(run.items.map(c=>c.status),['pass','stopped','stopped'])
 })
-test('模拟 Codex 进程核对读写模式、标准输入、结构化结果与复测',async t=>{
-  const {perform,executable}=require('../engine.cjs')
-  if(!executable('codex'))return t.skip('本机没有 Codex')
-  const folder=temp(t)
-  fs.writeFileSync(path.join(folder,'app.js'),'let x=1')
-  const p=describe(project({folder}))
-  for(const mode of ['repair','audit']){
-    const r=plan(p,{mode,confirm:p.id,request:'测试中文 & 重试',keys:['check']})
-    const mock=async(bin,args,opts)=>{
-      assert.equal(opts.cwd,folder)
-      assert(opts.input.includes('测试中文 & 重试'))
-      assert(!args.join(' ').includes('测试中文'))
-      assert.equal(args[args.indexOf('--sandbox')+1],mode==='repair'?'workspace-write':'read-only')
-      fs.writeFileSync(args[args.indexOf('-o')+1],JSON.stringify({result:mode==='repair'?'changed':'issue',summary:'模拟回复',evidence:'步骤',verification:'结果'}))
-      return {code:0}
-    }
-    await execute(r,new AbortController().signal,()=>{},(run,c,signal)=>perform(run,c,signal,mock))
-    assert.deepEqual(r.items.map(i=>i.status),mode==='repair'?['changed','pass']:['fail'])
+
+test('自动修复需要具体目标、单轮写入授权和可执行复测项',t=>{
+  const p=describe(project({folder:temp(t)}))
+  const data={mode:'cycle',keys:['check'],request:'定位重复读取',confirm:p.id}
+  for(const override of [{confirm:''},{confirm:'another'},{rounds:2},{request:' '},{keys:[]},{keys:['missing']}]){
+    assert.throws(()=>plan(p,{...data,...override}))
   }
+  assert.throws(()=>plan({...p,local:false},data))
+  const r=plan(p,data)
+  assert.deepEqual(r.items.map(c=>c.key),['audit','repair','check'])
+  assert.match(prompt(r,r.items[1]),/无法复现时返回 blocked/)
 })

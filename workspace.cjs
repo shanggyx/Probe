@@ -2,17 +2,19 @@
 const fs=require('node:fs'),path=require('node:path')
 const {randomUUID}=require('node:crypto')
 const catalog=require('./catalog.cjs')
-const {local,clean,plan,execute,classify,priorities,frequencies,executable,chromium}=require('./engine.cjs')
+const {local,clean,clip,plan,execute,classify,priorities,frequencies,executable,chromium}=require('./engine.cjs')
 function check(ok,message){if(!ok)throw Error(message)}
-function createApp(root=local){
+function createApp(root=local,notify=()=>{}){
   fs.mkdirSync(root,{recursive:true})
   const file=path.join(root,'workspace.json')
   const db=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{projects:[],roots:[],runs:[],issues:[]}
   db.roots??=[]
+  const describeCached=catalog.createDescribeCache()
   let active=null,controller=null
   function save(){
     fs.writeFileSync(file+'.tmp',JSON.stringify(db))
     fs.renameSync(file+'.tmp',file)
+    notify(active?.id)
   }
   for(const run of db.runs)if(run.status==='running'){
     run.status='stopped';run.end=Date.now()
@@ -32,15 +34,33 @@ function createApp(root=local){
     check(frequencies.includes(frequency)&&priorities.includes(priority),'无效标签')
     const title=clean(String(values.title||'').trim()).slice(0,140)
     check(title,'请填写问题描述')
-    const issue={id:randomUUID(),project:p.id,name:p.name,folder:p.folder,url:p.url,title,detail:clean(values.detail||'').slice(0,8000),frequency,priority,created:Date.now(),state:'待处理'}
+    const detail=clip(clean(values.detail||''),8000)
+    const issue={id:randomUUID(),project:p.id,name:p.name,folder:p.folder,url:p.url,title,detail,frequency,priority,created:Date.now(),state:'待处理'}
     db.issues.unshift(issue)
     return issue
   }
   function collect(run){
     const project={id:run.project,name:run.name,folder:run.folder,url:run.url}
-    const linked=db.issues.find(i=>i.id===run.issue)
+    let linked=db.issues.find(i=>i.id===run.issue)
+    if(run.mode==='cycle'&&run.items[0].status==='found'&&!linked){
+      const audit=run.items[0]
+      linked=addIssue(project,{title:run.request.split('\n')[0],detail:[run.request,audit.output].join('\n\n'),frequency:run.frequency,priority:run.priority})
+      Object.assign(linked,{run:run.id,lastAgentRun:run.id,key:'audit',variant:audit.variant})
+      run.issue=linked.id
+    }
+    const repair=(run.mode==='repair'||run.mode==='cycle'&&run.items[0].status==='found')&&linked
+    if(repair&&repair.state!=='已关闭'){
+      const agent=run.items.find(c=>c.key==='repair')
+      const checks=run.items.filter(c=>c.kind!=='agent')
+      const ready=run.status==='done'&&agent?.status==='changed'&&checks.length>0&&checks.every(c=>c.status==='pass')
+      repair.state=ready?'待验证':'待处理'
+    }
     const groups=new Map()
     for(const c of run.items){
+      if(c.kind==='agent'&&linked){
+        if(!repair&&c.status==='fail'&&linked.state!=='已关闭')linked.state='待处理'
+        continue
+      }
       if(!['pass','fail'].includes(c.status))continue
       // Only identical inputs can confirm or clear a previous failure.
       const k=JSON.stringify([c.key,c.variant])
@@ -53,15 +73,7 @@ function createApp(root=local){
       const stats=classify(group)
       const match=i=>i.key===c.key&&(i.variant||1)===c.variant
       let issue
-      if(agent){
-        if(linked&&linked.state!=='已关闭'){
-          linked.lastAgentRun=run.id
-          if(stats.failed)linked.state='待处理'
-          continue
-        }
-      }else{
-        issue=db.issues.find(i=>i.state!=='已关闭'&&sameTarget(i,project)&&match(i))
-      }
+      if(!agent)issue=db.issues.find(i=>i.state!=='已关闭'&&sameTarget(i,project)&&match(i))
       if(!issue&&!stats.failed)continue
       if(!stats.failed&&(run.status!=='done'||run.items.some(i=>match(i)&&i.status!=='pass')))continue
       const frequency=run.frequency==='待确认'?stats.frequency:run.frequency
@@ -74,13 +86,14 @@ function createApp(root=local){
         if(run.frequency!=='待确认')issue.manual=true
         if(run.priority==='紧急')issue.priority='紧急'
       }
-      Object.assign(issue,{latestRun:run.id,count:stats.count,failed:stats.failed,vary:run.vary,
-        state:stats.failed?'待处理':'待验证'})
+      Object.assign(issue,{latestRun:run.id,count:stats.count,failed:stats.failed,vary:run.vary})
+      // A matching case contributes stats, but cannot decide the whole repair.
+      if(issue!==repair)issue.state=stats.failed?'待处理':'待验证'
     }
   }
   const summary=({items,...r})=>({...r,items:items.map(({output,...c})=>c)})
   function state(){
-    return {projects:db.projects.map(catalog.describe),runs:db.runs.map(summary),issues:db.issues.map(({detail,...i})=>i),
+    return {projects:db.projects.map(describeCached),runs:db.runs.map(summary),issues:db.issues.map(({detail,...i})=>i),
       active:active?.id,roots:db.roots,codex:!!executable('codex'),browser:!!chromium()}
   }
   function action(route,data){
@@ -129,6 +142,8 @@ function createApp(root=local){
         const i=find(db.issues,data.issue)
         check(sameTarget(i,p),'问题与当前项目地址不一致，请重新登记')
         run.issue=i.id
+        // The agent runs first. Persist its link with the first save, even on interruption.
+        if(run.items[0]?.kind==='agent')i.lastAgentRun=run.id
       }
       controller=new AbortController()
       db.runs.unshift(run)

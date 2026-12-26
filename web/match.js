@@ -1,6 +1,7 @@
 'use strict'
 function locate(text,rows){
   const normalize=s=>s.normalize('NFKC').toLowerCase()
+  const isBoundary=ch=>!ch||/[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}"'.,!?;:。、]/u.test(ch)
   const raw=normalize(text),offsets=[]
   const input=raw.replace(/[\s_.\-\\/]+|[^\s_.\-\\/]/g,(token,i)=>{
     if(/^[\s_.\-\\/]/.test(token))return ''
@@ -13,11 +14,14 @@ function locate(text,rows){
     const words=[row.name,...(row.keywords||row.aliases||[]),row.folder?.split(/[\\/]/).pop()].filter(Boolean)
     for(const word of new Set(words)){
       const value=normalize(word).replace(/[\s_.\-\\/]+/g,'')
-      if(value.length<2)continue
+      const singleHan=/^\p{Script=Han}$/u.test(value)
+      if(value.length<2&&!singleHan)continue
       for(let start=input.indexOf(value);start>=0;start=input.indexOf(value,start+1)){
         const end=start+value.length
-        if(/^[a-z0-9]/.test(value)&&/[a-z0-9]/.test(raw.charAt(offsets[start]-1)))continue
-        if(/[a-z0-9]$/.test(value)&&/[a-z0-9]/.test(raw.charAt(offsets[end-1]+1)))continue
+        const before=raw.charAt(offsets[start]-1),after=raw.charAt(offsets[end-1]+1)
+        if(singleHan&&(!isBoundary(before)||!isBoundary(after)))continue
+        if(/^[a-z0-9]/.test(value)&&/[a-z0-9]/.test(before))continue
+        if(/[a-z0-9]$/.test(value)&&/[a-z0-9]/.test(after))continue
         hits.push({row,start,end})
       }
     }

@@ -116,4 +116,27 @@ function describe(p){
     keywords:[...new Set([p.name,...p.aliases,...(meta.aliases||[]),p.folder,p.url,p.url&&new URL(p.url).hostname].filter(Boolean))],
     cases:cases.map(([key,title,kind,file])=>({key,title,kind,file}))}
 }
-module.exports={discover,describe,project,inspect}
+// Directory timestamps cover file listings, but not edits or nested adapter markers.
+const describeInputs=['.','test','tests','package.json','README.md',...adapters.flatMap(([a,b])=>[a,b])]
+function createDescribeCache(){
+  const cache=new Map()
+  return function cachedDescribe(p){
+    const key=p.id||p.folder||p.url
+    let signature=JSON.stringify(p)
+    try{
+      if(p.folder)for(const file of describeInputs){
+        const s=fs.statSync(path.join(p.folder,file),{bigint:true,throwIfNoEntry:false})
+        signature+='|'+(s?[s.ino,s.size,s.mtimeNs,s.ctimeNs].join(','):'')
+      }
+    }catch{
+      cache.delete(key)
+      return describe(p)
+    }
+    const hit=cache.get(key)
+    if(hit?.signature===signature)return hit.value
+    const value=describe(p)
+    cache.set(key,{signature,value})
+    return value
+  }
+}
+module.exports={discover,describe,createDescribeCache,project,inspect}

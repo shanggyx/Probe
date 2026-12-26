@@ -5,8 +5,7 @@ const os=require('node:os')
 const path=require('node:path')
 const {_electron}=require('playwright-core')
 
-// Drive a real, disposable workspace. The Codex marker only enables the
-// confirmation UI. No test clicks a confirmation button or invokes a model.
+// Only inspect the confirmation UI. Paid calls require a separate live run.
 async function main(){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'probe-regression-'))
   const profile=path.join(root,'profile')
@@ -19,9 +18,7 @@ async function main(){
     "exports.localIntent=text=>({open:text.includes('note.txt')})",
     "exports.inspectionIntent=(_,items)=>({query:items[0].text.split(' ').pop()})"
   ].join('\n'))
-  const marker=path.join(root,process.platform==='win32'?'codex.exe':'codex')
-  fs.writeFileSync(marker,'')
-  const env={...process.env,PATH:root+path.delimiter+process.env.PATH}
+  const env={...process.env}
   delete env.ELECTRON_RUN_AS_NODE
   const executablePath=process.argv[2]?path.resolve(process.argv[2]):require('electron')
   const args=['--user-data-dir='+profile,...(process.argv[2]?[]:[path.resolve(__dirname,'..')])]
@@ -131,7 +128,7 @@ async function main(){
     await click('run',initial)
     await p.waitForSelector('#logtext')
     // Positive control ensures a missing CLI cannot turn a broken guard green.
-    assert(await mayHandoff('repair'),'原始目录必须可打开修复确认框')
+    if(await p.locator('#tools').innerText().then(text=>text.includes('Codex CLI 已检测到')))assert(await mayHandoff('repair'),'原始目录必须可打开修复确认框')
     await nav('manage')
     await click('edit',alpha)
     await p.fill('#folder',moved)

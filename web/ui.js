@@ -9,6 +9,7 @@ const paths={
  add:'M12 5v14 M5 12h14',close:'M6 6l12 12M6 18 18 6',
  suite:'M4 4h5v5H4z M15 15h5v5h-5z M6.5 9v6a2.5 2.5 0 0 0 2.5 2.5h6M15 4h5v5h-5z M9 6.5h6',
  audit:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z M20 2v5m-2.5-2.5h5',
+ cycle:'M4 10a8 8 0 0 1 14-3l2 2m0-5v5h-5 M20 14a8 8 0 0 1-14 3l-2-2m0 5v-5h5 M9 12l2 2 4-4',
  manual:'M15 5l4 4M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1z',
  play:'M6 4l14 8-14 8z',arrow:'M5 12h14m-6-6 6 6-6 6',
  list:'M10 6h11M10 12h11M10 18h11M3 5l1.5 1.5L7 4M3 11l1.5 1.5L7 10M3 17l1.5 1.5L7 16',
@@ -23,9 +24,9 @@ const select=(id,items,value,aria)=>'<select aria-label="'+esc(aria||id)+'" id="
 const pill=(s,c='')=>'<span class="pill '+c+'">'+esc(s)+'</span>'
 const date=t=>new Date(t).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 const empty=(k,msg)=>'<div class="empty">'+icon(k)+esc(msg)+'</div>'
-const modes={suite:'流水线巡检',audit:'Codex 排查',manual:'登记问题',repair:'Codex 修复'}
+const modes={suite:'流水线巡检',audit:'Codex 排查',cycle:'自动修复',manual:'登记问题',repair:'Codex 修复'}
 const nav={home:'调试工作台',issue:'问题清单',history:'运行历史',manage:'项目管理'}
-const states={pass:'通过',fail:'失败',running:'运行中',queued:'等待中',blocked:'受阻',stopped:'已停止',changed:'已修改，待验证',done:'完成'}
+const states={found:'已发现',skipped:'未执行',pass:'通过',fail:'失败',running:'运行中',queued:'等待中',blocked:'受阻',stopped:'已停止',changed:'已修改',done:'完成'}
 const priorities=['紧急','一般','低优先'],frequencies=['待确认','必现','偶发'],statuses=['待处理','待验证','已关闭']
 let db,project,mode='suite',view='home',rounds=1,vary=false,selected=[],candidates=[],matches=[],current,index=0,following=true,issue,filter={},toastTimer,posting=false
 const get=id=>db.projects.find(p=>p.id===id)
@@ -56,7 +57,7 @@ async function refresh(){
   $('version').textContent='v'+db.version
   if(!db.projects.length)project=null
   else if(!get(project?.id))focusProject(db.projects[0].id)
-  else project=get(project.id)
+  else {project=get(project.id);selected=selected.filter(k=>project.cases.some(c=>c.key===k))}
   $('health').textContent='本地工作区'
 }
 function draw(){
@@ -74,10 +75,10 @@ function draw(){
   }
   if(view==='home'){
     $('target').innerHTML=db.projects.map(p=>opt(p.id,p.name,project.id)).join('')
-    $('modes').innerHTML=['suite','audit','manual'].map(k=>btn('mode',icon(k)+modes[k],k,k===mode?'active':'')).join('')
-    $('request').placeholder=({suite:'输入项目名自动定位，也可以直接勾选下方场景。',audit:'例如，检查客户端快速连点两次发送，是否会重复创建任务。',manual:'描述操作步骤、实际现象和预期结果，可直接写项目名。'})[mode]
-    $('start').innerHTML=icon(mode==='suite'?'play':mode)+({suite:'开始巡检',audit:'开始排查',manual:'登记问题'})[mode]
-    $('start').disabled=!!db.active&&mode!=='manual'
+    $('modes').innerHTML=['suite','audit','cycle','manual'].map(k=>btn('mode',icon(k)+modes[k],k,k===mode?'active':'')).join('')
+    $('request').placeholder=({suite:'输入项目名自动定位，也可以直接勾选下方场景。',cycle:'描述一个可以复现的问题，如切换项目后旧标签仍留在输入框。',audit:'例如，检查客户端快速连点两次发送，是否会重复创建任务。',manual:'描述操作步骤、实际现象和预期结果，可直接写项目名。'})[mode]
+    $('start').innerHTML=icon(mode==='suite'?'play':mode)+({suite:'开始巡检',audit:'开始排查',cycle:'核对修复范围',manual:'登记问题'})[mode]
+    $('start').disabled=!!db.active&&mode!=='manual'||mode==='cycle'&&(!project.local||!db.codex||!selected.length)
     scenario()
     $('recent').innerHTML='<div class="panelhead"><h3>'+icon('history')+'最近运行</h3>'+btn('nav','全部记录 '+icon('arrow'),'history','flat')+'</div>'+(db.runs.slice(0,4).map(runRow).join('')||empty('history','开始第一次巡检后，在这里查看结果'))
   }else if(view==='report')report()
@@ -87,10 +88,15 @@ function scenario(){
   const p=project
   const options='<div class="options">执行 '+select('rounds',['1','3','5','10','20'],String(rounds),'执行轮数')+' 轮 <label><input id="vary" type="checkbox" '+(vary?'checked':'')+'>逐轮变化</label><small>'+(mode==='suite'?selected.length*rounds+' 项检查':rounds+' 次 Codex 调用')+'</small></div>'
   let title,content
-  if(mode==='suite'){
+  if(mode==='suite'||mode==='cycle'){
     title='巡检场景 <small>'+selected.length+' / '+p.cases.length+'</small>'
     content=p.cases.map(c=>'<label class="check" title="'+esc(c.file)+'"><input type="checkbox" data-key="'+esc(c.key)+'" '+(selected.includes(c.key)?'checked':'')+'>'+esc(c.title)+'<small>'+({probe:'探针',http:'云端',node:'回归',test:'回归'}[c.kind]||c.kind)+'</small></label>').join('')||'<p class="hint">未找到项目入口，请在项目管理核对目录。</p>'
-    content+=options+'<p class="muted">逐轮变化仅对支持变体的探针生效。固定场景重复失败可判断必现。</p>'
+    if(mode==='cycle'){
+      title='修复后复测 <small>'+selected.length+' / '+p.cases.length+'</small>'
+      const reason=!p.local?'请先关联本地源码目录。':!db.codex?'请先安装并登录 Codex CLI。':!selected.length?'请至少选择一项回归测试。':'先只读排查。发现缺陷后，由 Codex 复现、修改，再运行选中的测试。'
+      content='<p class="hint">'+reason+'</p>'+content
+      $('start').disabled=!!db.active||!p.local||!db.codex||!selected.length
+    }else content+=options+'<p class="muted">逐轮变化仅对支持变体的探针生效。固定场景重复失败可判断必现。</p>'
   }else if(mode==='audit'){
     title='排查计划'
     content='<div class="hint wrap"><strong>'+esc(p.name)+'</strong><p>'+esc(p.folder||'云端项目需补充本地源码目录才能使用 Codex。')+'</p>调用本机 Codex CLI 只读排查。开启逐轮变化后，会依次从常规流程、边界、重复提交、中断恢复等角度提问。<p>需要先登录 Codex，按当前账户计费。要求和相关源码可能发送给模型。</p></div>'+options
@@ -98,15 +104,17 @@ function scenario(){
     title='登记到 '+esc(p.name)
     content='<div class="hint">记录问题后，可从问题清单发起复测或交给 Codex。<p>【必现】相同步骤每次都能触发<br>【偶发】只有部分尝试能触发<br>【待确认】暂时没有足够证据</p>紧急程度单独标记，后续可随时调整。</div>'
   }
-  $('scenario').innerHTML='<div class="panelhead"><h3>'+icon('list')+title+'</h3>'+(mode==='suite'?btn('all',selected.length===p.cases.length?'清空':'全选','','flat'):'')+'</div><div class="panelbody">'+content+'</div>'
+  $('scenario').innerHTML='<div class="panelhead"><h3>'+icon('list')+title+'</h3>'+(['suite','cycle'].includes(mode)?btn('all',selected.length===p.cases.length?'清空':'全选','','flat'):'')+'</div><div class="panelbody">'+content+'</div>'
 }
 function result(r){
   if(r.status!=='done')return r.status
-  return ['fail','blocked','changed'].find(s=>r.items.some(c=>c.status===s))||'pass'
+  return ['fail','blocked','changed','found'].find(s=>r.items.some(c=>c.status===s))||'pass'
 }
 function runRow(r){
-  const s=result(r),n=r.items.filter(c=>c.status==='pass').length
-  return btn('run',badge(r.project)+'<div class="grow"><b class="ellip">'+esc(r.name)+'</b><small>'+date(r.created)+' · '+modes[r.mode]+' · '+n+'/'+r.items.length+'</small></div>'+pill(states[s],s),r.id,'listrow')
+  const s=result(r),cycle=r.mode==='cycle',checks=cycle?r.items.slice(2):r.items
+  const n=checks.filter(c=>c.status==='pass').length
+  const count=cycle&&checks.every(c=>c.status==='skipped')?'未复测':(cycle?'复测 ':'')+n+'/'+checks.length
+  return btn('run',badge(r.project)+'<div class="grow"><b class="ellip">'+esc(r.name)+'</b><small>'+date(r.created)+' · '+modes[r.mode]+' · '+count+'</small></div>'+pill(states[s],s),r.id,'listrow')
 }
 function listPage(){
   const isIssue=view==='issue',isManage=view==='manage'
@@ -126,15 +134,39 @@ function listing(){
     return btn('issue',badge(r.project)+'<div class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.name)+' · '+date(r.created)+(r.count?variantLabel(r)+' · 最近失败 '+r.failed+'/'+r.count:'')+'</small></div>'+pill(r.priority,r.priority==='紧急'?'fail':'')+pill(r.frequency)+pill(r.state,r.state==='已关闭'?'pass':'running'),r.id,'listrow')
   }).join('')||empty(view,view==='issue'?'没有符合条件的问题':'暂无记录')
 }
+function usageText(item){
+  const u=item.usage
+  if(!u||!Number.isFinite(u.input_tokens))return ''
+  const cached=Number.isFinite(u.cached_input_tokens)?' · 缓存输入 '+u.cached_input_tokens.toLocaleString():''
+  const out=Number.isFinite(u.output_tokens)?' · 输出 '+u.output_tokens.toLocaleString():''
+  return '<p class="muted">输入 '+u.input_tokens.toLocaleString()+cached+out+' tokens</p>'
+}
 function report(){
   const r=current,s=result(r),done=r.items.filter(i=>!['queued','running'].includes(i.status)).length
-  if(following){index=r.items.findIndex(i=>i.status==='running');if(index<0)index=Math.max(0,r.items.findIndex(i=>['fail','blocked','changed'].includes(i.status)))}
+  if(following){
+    index=0
+    for(const status of ['running','fail','blocked','changed']){
+      const next=r.items.findIndex(i=>i.status===status)
+      if(next!==-1){index=next;break}
+    }
+  }
   const c=r.items[index],busy=!!db.active,valid=sameTarget(r,get(r.project))
   const prev=$('logtext')?.scrollTop
-  $('other').innerHTML='<div class="filters">'+btn('pick','← 返回工作台',r.project)+btn('copy','复制报告')+(r.status==='running'?btn('stop','停止运行',r.id,'danger'):valid?btn('again','重新运行',r.id):'')+(r.issue?btn('issue','关联问题',r.issue):'')+'</div><section class="panel"><div class="panelhead"><h3>'+esc(r.name)+' · '+modes[r.mode]+' '+pill(states[s],s)+'</h3><small>'+done+' / '+r.items.length+' 项 · '+date(r.created)+'</small></div><div class="summary">'+(valid?'':'<p class="note">项目地址已变更。此记录仅供查看，请回到工作台选择当前项目。</p>')+'<small>'+esc(r.folder||r.url)+' · '+r.frequency+' · '+r.priority+'</small><div>'+esc(r.request)+'</div></div><progress class="progress" value="'+done+'" max="'+r.items.length+'"></progress><div class="report"><div>'+r.items.map((i,k)=>btn('item','<span class="grow">'+(r.rounds>1?'第 '+i.round+' 轮 · ':'')+esc(i.title)+'</span>'+pill(states[i.status],i.status),k,'listrow '+(k===index?'active':''))).join('')+'</div><div class="log"><h3>'+esc(c.title)+'</h3><small>'+states[c.status]+' · 第 '+c.round+' 轮'+variantLabel(c)+' · '+((c.ms??(c.start?Date.now()-c.start:0))/1000).toFixed(2)+' s</small><pre id="logtext">'+esc([c.command,c.output||'暂无输出'].filter(Boolean).join('\n\n'))+'</pre><div class="actions">'+(valid&&!busy&&c.kind!=='agent'?btn('retry','单项复测'):'')+(valid&&!busy&&get(r.project)?.local?btn('agent','交给 Codex 排查')+btn('repair','排查并修复','','primary'):'')+'</div></div></div></section>'
+  $('other').innerHTML='<div class="filters">'+btn('pick','← 返回工作台',r.project)+btn('copy','复制报告')+(r.status==='running'?btn('stop','停止运行',r.id,'danger'):valid?btn('again','重新运行',r.id):'')+(r.issue?btn('issue','关联问题',r.issue):'')+'</div><section class="panel"><div class="panelhead"><h3>'+esc(r.name)+' · '+modes[r.mode]+' '+pill(states[s],s)+'</h3><small>'+done+' / '+r.items.length+' 项 · '+date(r.created)+'</small></div><div class="summary">'+(valid?'':'<p class="note">项目地址已变更。此记录仅供查看，请回到工作台选择当前项目。</p>')+'<small>'+esc(r.folder||r.url)+' · '+r.frequency+' · '+r.priority+'</small><div>'+esc(r.request)+'</div></div><progress class="progress" value="'+done+'" max="'+r.items.length+'"></progress><div class="report"><div>'+r.items.map((i,k)=>btn('item','<span class="grow">'+(r.rounds>1?'第 '+i.round+' 轮 · ':'')+esc(i.title)+'</span>'+pill(states[i.status],i.status),k,'listrow '+(k===index?'active':''))).join('')+'</div><div class="log"><h3>'+esc(c.title)+'</h3><small>'+states[c.status]+' · 第 '+c.round+' 轮'+variantLabel(c)+' · '+((c.ms??(c.start?Date.now()-c.start:0))/1000).toFixed(2)+' s</small>'+usageText(c)+'<pre id="logtext">'+esc([c.command,c.output||'暂无输出'].filter(Boolean).join('\n\n'))+'</pre><div class="actions">'+(valid&&!busy&&c.kind!=='agent'?btn('retry','单项复测'):'')+(valid&&!busy&&get(r.project)?.local?btn('agent','交给 Codex 排查')+btn('repair','排查并修复','','primary'):'')+'</div></div></div></section>'
   if(prev)$('logtext').scrollTop=prev
 }
-function ticketText(r,c){return [r.request,c.title,c.command,c.output?.slice(-3400)].filter(Boolean).join('\n')}
+const handoffLimit=5800
+function handoffText(text,limit=handoffLimit){
+  if(text.length<=limit)return text
+  const gap='\n…（中间已省略）…\n',head=Math.floor(limit/2),tail=limit-head-gap.length
+  return text.slice(0,head)+gap+text.slice(-tail)
+}
+function ticketText(r,c){
+  const header=[r.request,c.title,c.command].filter(Boolean).join('\n')
+  const prefix=header&&c.output?header+'\n':header
+  // Apply the log and overall limits in one pass so the second cut cannot lose the error.
+  return handoffText(prefix+(c.output||''),Math.min(handoffLimit,prefix.length+3400))
+}
 async function openRun(id){
   current=await api('run',{id});index=0;following=true;view='report';draw()
 }
@@ -144,7 +176,8 @@ async function openIssue(id){
   const canRetry=valid&&!db.active&&p.cases.some(c=>c.key===i.key)
   const links=new Map([[i.run,'首次记录']])
   if(i.latestRun!==i.run)links.set(i.latestRun,'最近复测')
-  if(i.lastAgentRun)links.set(i.lastAgentRun,'最近排查')
+  const lastAgent=db.runs.find(r=>r.id===i.lastAgentRun)
+  if(lastAgent)links.set(lastAgent.id,['repair','cycle'].includes(lastAgent.mode)?'最近修复':'最近排查')
   const history=[...links].filter(([id])=>db.runs.some(r=>r.id===id)).map(([id,title])=>btn('run',title,id)).join('')
   dialog('问题详情','<h3 class="wrap">'+esc(i.title)+'</h3><small>'+esc(i.name)+' · '+date(i.created)+variantLabel(i)+(i.count?' · 最近失败 '+i.failed+'/'+i.count:'')+'</small>'+
     (valid?'':'<p class="note">原项目地址已更改或无法确认，已保留历史内容。请在工作台选择项目后重新登记。</p>')+
@@ -177,9 +210,14 @@ function confirmJob(p,data){
   if(db.active)throw Error('请先等待当前任务完成')
   if(!p||!p.local)throw Error('请先在项目管理中关联本地源码')
   if(!db.codex)throw Error('请先安装并登录 Codex CLI')
-  const fix=data.mode==='repair'
+  const cycle=data.mode==='cycle',fix=cycle||data.mode==='repair'
   pending={p,data}
-  dialog(fix?'确认交给 Codex 修复':'确认交给 Codex 排查','<p><b>'+esc(p.name)+'</b> · '+data.priority+' · '+data.frequency+'</p><p class="muted wrap">'+esc(p.folder)+'</p><div class="note">'+(fix?'将授予当前项目工作区写权限。修复后会运行勾选的回归检查。请留意项目里已有的未提交修改。':'将发起 '+data.rounds+' 次只读排查。')+' 要求和相关源码可能发送给模型，并消耗当前账户额度。</div><textarea id="task" rows="5" aria-label="交给 Codex 的要求" maxlength="6000">'+esc(data.request)+'</textarea>'+(fix?'<details><summary>修复后复测</summary>'+p.cases.map(c=>'<label class="check"><input name="after" type="checkbox" value="'+esc(c.key)+'" '+(data.keys.includes(c.key)?'checked':'')+'>'+esc(c.title)+'</label>').join('')+'</details>':'')+'<div class="actions">'+btn('close','取消')+btn('confirm',fix?'确认写入并修复':'确认只读排查','','primary')+'</div>')
+  const description=cycle?'最多调用两次 Codex。先只读排查，确认有缺陷后才启动工作区写入，要求复现后修复。修改后执行勾选的项目测试。':fix?'将授予当前项目工作区写权限。修复后会运行勾选的回归检查。':'将发起 '+data.rounds+' 次只读排查。'
+  const checks=fix?'<details '+(cycle?'open':'')+'><summary>修复后复测</summary>'+p.cases.map(c=>'<label class="check"><input name="after" type="checkbox" value="'+esc(c.key)+'" '+(data.keys.includes(c.key)?'checked':'')+'>'+esc(c.title)+'</label>').join('')+'</details>':''
+  dialog(cycle?'确认自动排查与修复':fix?'确认交给 Codex 修复':'确认交给 Codex 排查',
+    '<p><b>'+esc(p.name)+'</b> · '+data.priority+' · '+data.frequency+'</p><p class="muted wrap">'+esc(p.folder)+'</p><div class="note">'+description+' 要求和相关源码可能发送给模型，并消耗当前账户额度。'+(fix?'请确认目录和已有修改。勾选的项目脚本在本机运行。停止不会自动撤销改动。':'')+'</div>'+
+    '<textarea id="task" rows="5" aria-label="交给 Codex 的要求" maxlength="6000">'+esc(data.request)+'</textarea>'+checks+
+    '<div class="actions">'+btn('close','取消')+btn('confirm',cycle?'确认排查并授权修复':fix?'确认写入并修复':'确认只读排查','','primary')+'</div>')
 }
 async function submit(p,data){
   if(posting)return
@@ -198,7 +236,8 @@ async function start(){
     if(!request)throw Error('请描述问题')
     await api('issue',{...data,project:project.id,title:request.split('\n')[0],detail:request})
     $('request').value='';resetTags();identify();await refresh();view='issue';filter={};draw()
-  }else if(mode==='audit'){
+  }else if(mode==='audit'||mode==='cycle'){
+    if(mode==='cycle')Object.assign(data,{rounds:1,vary:false})
     if(!request)throw Error('请填写要排查的问题')
     confirmJob(project,data)
   }else{
@@ -217,10 +256,10 @@ function handoff(source,fix){
   const i=source?issue:null,r=current,c=!i?r.items[index]:null
   const p=get(i?.project||r.project)
   if(!sameTarget(i||r,p))throw Error('项目地址已变更，请重新选择')
-  const request=i?i.title+'\n'+i.detail:ticketText(r,c)
+  const request=i?handoffText(i.title+'\n'+i.detail):ticketText(r,c)
   const key=i?i.key:c.key
   const keys=p.cases.some(k=>k.key===key)?[key]:p.cases.filter(k=>k.kind!=='http'&&k.kind!=='npm').map(k=>k.key)
-  confirmJob(p,{mode:fix?'repair':'audit',request:request.slice(0,5800),rounds:1,keys,priority:(i||r).priority,frequency:(i||r).frequency,issue:i?.id,variant:(i||c).variant,sourceRun:i?undefined:r.id})
+  confirmJob(p,{mode:fix?'repair':'audit',request,rounds:1,keys,priority:(i||r).priority,frequency:(i||r).frequency,issue:i?.id||r?.issue,variant:(i||c).variant,sourceRun:i?undefined:r.id})
 }
 async function copy(text){
   await api('copy',{text})
@@ -228,8 +267,8 @@ async function copy(text){
   else notice('已复制到剪贴板')
 }
 async function handle(op,id){
-  if(op==='nav'){view=id;filter={};draw()}
-  if(op==='pick'||op==='resolve')choose(id)
+  if(op==='nav'){if(['home','manage'].includes(id))await refresh();view=id;filter={};draw()}
+  if(op==='pick'||op==='resolve'){await refresh();choose(id)}
   if(op==='mode'){
     if(!project)return addForm()
     if(view==='issue'&&id==='manual'){
@@ -264,6 +303,7 @@ async function handle(op,id){
   if(op==='confirm'){
     const {p,data}=pending
     const keys=Array.from(document.querySelectorAll('input[name=after]:checked'),el=>el.value)
+    if(data.mode==='cycle'&&!keys.length)throw Error('请至少选择一项回归测试。')
     await submit(p,{...data,request:$('task').value,keys,confirm:p.id})
   }
   if(op==='retryIssue'){
@@ -327,6 +367,11 @@ async function poll(){
 $('wave').innerHTML='<svg viewBox="0 0 580 180" preserveAspectRatio="none">'+Array.from({length:34},(_,i)=>'<path d="M0 '+(125+i)+' C155 '+(160-i*1.8)+' 184 '+(15+i*4)+' 322 '+(75+i*1.5)+' S474 '+(-34+i*3)+' 625 '+(4+i*1.4)+'" fill="none" stroke="#696be8" stroke-width="1.1" opacity="'+(0.05+i/130)+'"/>').join('')+'</svg>'
 async function init(){
   await refresh();draw();poll()
+  window.probe.onUpdated(()=>{
+    if(!db.active||posting)return
+    clearTimeout(pollTimer)
+    pollTimer=setTimeout(poll,20)
+  })
   candidates=await api('discover')
   if(body())identify()
 }

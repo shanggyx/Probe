@@ -1,7 +1,7 @@
 {
   "name": "probe-desktop",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "engines": {
     "node": ">=22.13.0"
   },
@@ -11,6 +11,7 @@
     "test:desktop": "node tests/ui.cjs && node tests/desktop-regression.cjs",
     "build": "node build.cjs",
     "installer": "node build.cjs --installer",
+    "test:live": "node tests/live.cjs",
     "test:self": "node tests/self.cjs"
   },
   "dependencies": {

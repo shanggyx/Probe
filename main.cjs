@@ -13,7 +13,6 @@ else{
     win?.focus()
   })
   app.whenReady().then(()=>{
-    const workspace=require('./workspace.cjs').createApp()
     Menu.setApplicationMenu(null)
     win=new BrowserWindow({
       width:1280,height:880,minWidth:850,minHeight:650,
@@ -21,6 +20,9 @@ else{
       webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webviewTag:false}
     })
     const wc=win.webContents
+    const workspace=require('./workspace.cjs').createApp(undefined,id=>{
+      if(!id&&!wc.isDestroyed()&&!wc.isLoadingMainFrame())wc.send('probe:updated')
+    })
     wc.on('will-navigate',e=>e.preventDefault())
     wc.setWindowOpenHandler(()=>({action:'deny'}))
     wc.session.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false))
