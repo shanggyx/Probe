@@ -1,0 +1,27 @@
+{
+  "name": "probe-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "test:desktop": "node tests/ui.cjs",
+    "build": "node build.cjs",
+    "installer": "node build.cjs --installer"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  },
+  "productName": "Probe",
+  "main": "main.cjs",
+  "description": "Probe 探针 · Windows 项目调试与回归工作台",
+  "repository": "github:shanggyx/Probe",
+  "devDependencies": {
+    "electron": "44.0.0",
+    "png-to-ico": "3.0.1",
+    "resedit": "3.0.1"
+  }
+}

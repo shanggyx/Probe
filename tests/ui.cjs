@@ -1,0 +1,65 @@
+'use strict'
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+const {_electron}=require('playwright-core')
+async function main(){
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'probe-desktop-'))
+  const profile=path.join(root,'profile')
+  const folder=path.join(root,'示例项目')
+  fs.mkdirSync(folder)
+  fs.writeFileSync(path.join(folder,'example.test.cjs'),"require('node:test')('hello',()=>{})")
+  const executablePath=process.argv[2]?path.resolve(process.argv[2]):require('electron')
+  const args=['--user-data-dir='+profile,...(process.argv[2]?[]:['.'])]
+  const env={...process.env}
+  delete env.ELECTRON_RUN_AS_NODE
+  if(process.argv[2])env.PATH=process.env.SystemRoot+'\\System32'
+  let app
+  try{
+    app=await _electron.launch({executablePath,args,env,timeout:25000})
+    const p=await app.firstWindow(),errors=[]
+    p.setDefaultTimeout(9000)
+    p.on('pageerror',e=>errors.push(e.message))
+    p.on('console',msg=>{if(msg.type()==='error')console.log(msg.text())})
+    assert.equal(await app.evaluate(({app})=>app.getPath('userData')),profile)
+    assert.match(p.url(),/^file:/)
+    await p.waitForSelector('.welcome')
+    assert.equal(await p.evaluate(()=>typeof require),'undefined')
+    const btn=(op,id)=>p.locator('[data-do="'+op+'"]'+(id?'[data-id="'+id+'"]':'')).first().click()
+    await btn('add')
+    await p.fill('#folder',folder)
+    await p.fill('#pname','Atlas · 示例应用')
+    await p.fill('#aliases','示例')
+    await btn('saveProject')
+    await p.waitForSelector('[data-key=check]')
+    await btn('mode','manual')
+    await p.fill('#request','【偶发】【紧急】示例同步时重复提交')
+    await btn('start')
+    await btn('issue')
+    assert.equal(await p.inputValue('#ip'),'紧急')
+    assert.equal(await p.inputValue('#ifreq'),'偶发')
+    await p.selectOption('#is','已关闭')
+    await btn('tag')
+    await p.waitForSelector('dialog',{state:'hidden'})
+    await btn('nav','home')
+    await btn('mode','suite')
+    await btn('start')
+    await p.waitForSelector('.report .pill.pass')
+    await p.waitForSelector('.panelhead .pill.pass')
+    await btn('retry')
+    await p.waitForTimeout(1600)
+    await btn('nav','history')
+    await p.waitForSelector('#listing .listrow:nth-child(2)')
+    await btn('nav','home')
+    assert.equal(await p.locator('#recent .pill.pass').count(),2)
+    assert.deepEqual(errors,[])
+    if(process.env.PROBE_CAPTURE){
+      fs.mkdirSync('docs',{recursive:true})
+      await p.screenshot({path:'docs/desktop.png'})
+    }
+    console.log('Desktop OK',p.url())
+  }finally{
+    if(app)await app.close()
+    fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:300})
+  }
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,0 +1,11 @@
+{
+  "type":"object",
+  "properties":{
+    "result":{"type":"string","enum":["passed","issue","blocked","changed"]},
+    "summary":{"type":"string"},
+    "evidence":{"type":"string"},
+    "verification":{"type":"string"}
+  },
+  "required":["result","summary","evidence","verification"],
+  "additionalProperties":false
+}
