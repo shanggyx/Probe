@@ -18,26 +18,64 @@ function createApp(root=local){
     run.status='stopped';run.end=Date.now()
     for(const c of run.items)if(['queued','running'].includes(c.status))c.status='stopped'
   }
+  // v0.1.0 tickets did not store an address. Only inherit one from an actual run.
+  for(const issue of db.issues){
+    if(issue.folder!==undefined)continue
+    const r=db.runs.find(r=>r.id===issue.run&&r.project===issue.project)
+    if(r){issue.folder=r.folder;issue.url=r.url}
+  }
   if(!fs.existsSync(file))save()
+  const sameTarget=(snapshot,p)=>snapshot.project===p.id&&snapshot.folder===p.folder&&snapshot.url===p.url
   const find=(list,id)=>{const x=list.find(i=>i.id===id);check(x,'找不到记录');return x}
   function addIssue(p,values){
     const {frequency='待确认',priority='一般'}=values
     check(frequencies.includes(frequency)&&priorities.includes(priority),'无效标签')
     const title=clean(String(values.title||'').trim()).slice(0,140)
     check(title,'请填写问题描述')
-    const issue={id:randomUUID(),project:p.id,name:p.name,title,detail:clean(values.detail||'').slice(0,8000),frequency,priority,created:Date.now(),state:'待处理'}
+    const issue={id:randomUUID(),project:p.id,name:p.name,folder:p.folder,url:p.url,title,detail:clean(values.detail||'').slice(0,8000),frequency,priority,created:Date.now(),state:'待处理'}
     db.issues.unshift(issue)
     return issue
   }
   function collect(run){
-    for(const key of new Set(run.items.filter(c=>c.status==='fail').map(c=>c.key))){
-      const group=run.items.filter(c=>c.key===key)
-      const c=group.find(c=>c.status==='fail')
+    const project={id:run.project,name:run.name,folder:run.folder,url:run.url}
+    const linked=db.issues.find(i=>i.id===run.issue)
+    const groups=new Map()
+    for(const c of run.items){
+      if(!['pass','fail'].includes(c.status))continue
+      // Only identical inputs can confirm or clear a previous failure.
+      const k=JSON.stringify([c.key,c.variant])
+      if(!groups.has(k))groups.set(k,[])
+      groups.get(k).push(c)
+    }
+    for(const group of groups.values()){
+      const c=group.find(c=>c.status==='fail')||group[0]
+      const agent=c.kind==='agent'
       const stats=classify(group)
-      const inferred=run.vary&&group.length>1?'待确认':stats.frequency
-      const frequency=run.frequency==='待确认'?inferred:run.frequency
-      const issue=addIssue({id:run.project,name:run.name},{frequency,priority:run.priority,title:c.kind==='agent'?run.request:c.title,detail:[run.request,c.command,c.output].filter(Boolean).join('\n\n')})
-      Object.assign(issue,{run:run.id,key,variant:c.variant,count:stats.count,failed:stats.failed,vary:run.vary,manual:run.frequency!=='待确认'})
+      const match=i=>i.key===c.key&&(i.variant||1)===c.variant
+      let issue
+      if(agent){
+        if(linked&&linked.state!=='已关闭'){
+          linked.lastAgentRun=run.id
+          if(stats.failed)linked.state='待处理'
+          continue
+        }
+      }else{
+        issue=db.issues.find(i=>i.state!=='已关闭'&&sameTarget(i,project)&&match(i))
+      }
+      if(!issue&&!stats.failed)continue
+      if(!stats.failed&&(run.status!=='done'||run.items.some(i=>match(i)&&i.status!=='pass')))continue
+      const frequency=run.frequency==='待确认'?stats.frequency:run.frequency
+      if(!issue){
+        issue=addIssue(project,{frequency,priority:run.priority,title:agent?run.request:c.title,
+          detail:[run.request,c.command,c.output].filter(Boolean).join('\n\n')})
+        Object.assign(issue,{run:run.id,key:c.key,variant:c.variant,manual:run.frequency!=='待确认'})
+      }else if(!issue.manual&&stats.failed){
+        issue.frequency=frequency
+        if(run.frequency!=='待确认')issue.manual=true
+        if(run.priority==='紧急')issue.priority='紧急'
+      }
+      Object.assign(issue,{latestRun:run.id,count:stats.count,failed:stats.failed,vary:run.vary,
+        state:stats.failed?'待处理':'待验证'})
     }
   }
   const summary=({items,...r})=>({...r,items:items.map(({output,...c})=>c)})
@@ -84,7 +122,14 @@ function createApp(root=local){
       check(!active,'已有任务正在运行')
       check(p.folder===data.folder&&p.url===data.url,'目标地址变了，请刷新后确认')
       const run=plan(p,data)
-      if(data.issue){const i=find(db.issues,data.issue);check(i.project===p.id,'问题不属于此项目');run.issue=i.id}
+      if(data.sourceRun){
+        check(sameTarget(find(db.runs,data.sourceRun),p),'原记录与当前项目地址不一致，请重新选择项目')
+      }
+      if(data.issue){
+        const i=find(db.issues,data.issue)
+        check(sameTarget(i,p),'问题与当前项目地址不一致，请重新登记')
+        run.issue=i.id
+      }
       controller=new AbortController()
       db.runs.unshift(run)
       db.runs.length=Math.min(60,db.runs.length)

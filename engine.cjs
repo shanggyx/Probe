@@ -39,7 +39,7 @@ function plan(p,data){
   const items=[]
   for(let round=1;round<=rounds;round++){
     const variant=data.variant&&Number.isInteger(data.variant)&&data.variant>=1&&data.variant<=20?data.variant:vary?round:1
-    const add=c=>items.push({...c,round,variant,status:'queued',output:''})
+    const add=c=>items.push({...c,round,variant:c.kind==='agent'||c.kind==='probe'&&c.key!=='check'?variant:1,status:'queued',output:''})
     if(mode!=='suite')add({key:mode,kind:'agent',title:mode==='repair'?'Codex 排查与修复':'Codex 只读排查'})
     if(mode!=='audit')selected.forEach(add)
   }
@@ -103,6 +103,16 @@ function prompt(run,c){
     'result: issue 表示有具体缺陷，blocked 表示证据不足或环境阻塞，passed 表示已验证未复现，changed 仅用于已修改的修复。请用中文回答。'
   ].join('\n')
 }
+// Node's spec and TAP reporters both emit consecutive summary lines.
+// A test name or an application's log line is not a runner diagnostic.
+function nodeOutcome(output,code){
+  const summaries=[...output.matchAll(/^(ℹ|#) tests \d+\r?\n\1 suites \d+\r?\n\1 pass (\d+)\r?\n\1 fail \d+$/gm)]
+  if(!summaries.length&&/^No tests found(?:, exiting with code \d+)?\s*$/im.test(output))return 'blocked'
+  if(code===0)return summaries.length&&summaries.every(m=>m[2]==='0')?'blocked':'pass'
+  // A missing dependency in another case must not hide an assertion failure.
+  if(/^[ \t]*(?:# )?(?:AssertionError\b|code: ['"]ERR_ASSERTION['"])/m.test(output))return 'fail'
+  if(/^[ \t]*(?:# )?(?:Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find (?:module|package)\b|code: ['"](?:ERR_)?MODULE_NOT_FOUND['"])/m.test(output))return 'blocked'
+}
 async function perform(run,c,signal,agentRunner=processRun){
   const log=s=>{c.output=clean(c.output+s).slice(-12000)}
   if(c.kind==='http'){
@@ -137,11 +147,17 @@ async function perform(run,c,signal,agentRunner=processRun){
   delete env.NODE_TEST_CONTEXT
   const r=await processRun(bin,args,{cwd,signal,onLog:log,env,timeout:120000})
   if(r.error){log('\n'+r.error);return 'blocked'}
-  if(r.code===0){
-    if(/(?:ℹ tests 0\b|no tests found)/i.test(c.output))return 'blocked'
-    return 'pass'
+  if(['test','npm','node','probe'].includes(c.kind)){
+    const outcome=nodeOutcome(c.output,r.code)
+    if(outcome){
+      if(r.code!==0)log('\n退出码 '+r.code)
+      else if(outcome==='blocked')log('\n未执行有效测试，请检查跳过、待实现或空测试。')
+      return outcome
+    }
   }
-  if(/MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|Cannot find module|No module named|Executable doesn't exist|browserType\.launch:|spawn .* ENOENT|EACCES:|EPERM:|no tests ran/i.test(c.output)||c.kind==='probe'&&r.code===2)return 'blocked'
+  if(r.code===0)return 'pass'
+  if(c.kind==='python'&&/No module named|no tests ran/i.test(c.output))return 'blocked'
+  if(/Executable doesn't exist|browserType\.launch:|spawn .* ENOENT|EACCES:|EPERM:/i.test(c.output)||c.kind==='probe'&&r.code===2)return 'blocked'
   log('\n退出码 '+r.code)
   return 'fail'
 }

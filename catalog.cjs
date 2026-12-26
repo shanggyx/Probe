@@ -28,20 +28,22 @@ function inspect(folder) {
 }
 function discover(dirs=[]) {
   const found=[]
+  const visited=new Set()
   let count=0
   function walk(root,depth) {
     for(const e of entries(root)) {
       if(count>=240)return
       if(!e.isDirectory()||e.name.startsWith('.')||/^(tmp|node_modules|dist|build|target|vendor|__pycache__|venv|out|coverage|public|assets|tests?|docs|_site|runtime|toolchain|preview|backup)$/i.test(e.name))continue
       const folder=path.join(root,e.name)
-      if(folder===__dirname)continue
+      if(visited.has(folder))continue
+      visited.add(folder)
       count++
       const data=inspect(folder)
       if(data.type!=='其他')found.push(data)
       else if(depth<2)walk(folder,depth+1)
     }
   }
-  for(const root of dirs)walk(root,0)
+  for(const root of dirs){count=0;walk(root,0)}
   return found
 }
 function project(input) {
@@ -96,6 +98,12 @@ function describe(p){
         let pkg
         try{pkg=JSON.parse(read(path.join(p.folder,'package.json')))}catch{}
         if(pkg?.scripts?.test&&!/no test specified/i.test(pkg.scripts.test))cases.push(['npm','运行 package.json 的完整 test 脚本','npm','test'])
+      }
+      if(meta.name==='Probe'&&has('workspace.cjs')&&has('main.cjs')){
+        for(const [file,title] of [['ui','桌面登记、巡检与复测能完整走通吗？'],['desktop-regression','切换项目、重放输入和历史交接是否正确？']]){
+          const script='tests/'+file+'.cjs'
+          if(has(script))cases.push(['self:'+file,title,'node',script])
+        }
       }
       if(has('index.html'))cases.push(['page','首页在不同屏宽下能正常加载吗？','probe','page'])
       if(['tests','test','.'].some(d=>entries(path.join(p.folder,d)).some(e=>e.isFile()&&/^(test_.*|.*_test)\.py$/.test(e.name))))cases.push(['python','运行 Python 测试套件','python','pytest'])

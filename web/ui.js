@@ -31,6 +31,12 @@ let db,project,mode='suite',view='home',rounds=1,vary=false,selected=[],candidat
 const get=id=>db.projects.find(p=>p.id===id)
 const badge=id=>'<span class="badge '+esc(id)+'">'+icon(['sg','day','toy'].includes(id)?id:get(id)?.url?'cloud':'manage')+'</span>'
 const focusProject=id=>{project=get(id)||db.projects[0];selected=project.cases.filter(c=>c.kind!=='npm'||!project.cases.some(t=>t.kind==='test')).map(c=>c.key)}
+function resetTags(){
+  $('priority').value='一般'
+  $('frequency').value='待确认'
+}
+const sameTarget=(record,p)=>p&&p.id===record.project&&record.folder===p.folder&&record.url===p.url
+const variantLabel=c=>c.variant>1?' · 输入 '+c.variant:''
 const body=()=>$('request').value.trim()
 function notice(msg){
   if($('modal').open){$('dialogError').textContent=msg;return}
@@ -117,15 +123,15 @@ function listing(){
   $('listing').innerHTML=list.map(r=>{
     if(view==='history')return runRow(r)
     if(view==='manage')return '<div class="listrow">'+badge(r.id)+'<div class="grow"><b>'+esc(r.name)+' '+pill(r.type+' '+(r.version||''))+'</b><small>'+esc([r.folder,r.url].filter(Boolean).join(' · '))+'</small><small>'+r.cases.length+' 个场景</small></div>'+btn('edit','编辑',r.id)+btn('pick','巡检',r.id,'primary')+'</div>'
-    return btn('issue',badge(r.project)+'<div class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.name)+' · '+date(r.created)+(r.count?' · 失败 '+r.failed+'/'+r.count:'')+'</small></div>'+pill(r.priority,r.priority==='紧急'?'fail':'')+pill(r.frequency)+pill(r.state,r.state==='已关闭'?'pass':'running'),r.id,'listrow')
+    return btn('issue',badge(r.project)+'<div class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.name)+' · '+date(r.created)+(r.count?variantLabel(r)+' · 最近失败 '+r.failed+'/'+r.count:'')+'</small></div>'+pill(r.priority,r.priority==='紧急'?'fail':'')+pill(r.frequency)+pill(r.state,r.state==='已关闭'?'pass':'running'),r.id,'listrow')
   }).join('')||empty(view,view==='issue'?'没有符合条件的问题':'暂无记录')
 }
 function report(){
   const r=current,s=result(r),done=r.items.filter(i=>!['queued','running'].includes(i.status)).length
   if(following){index=r.items.findIndex(i=>i.status==='running');if(index<0)index=Math.max(0,r.items.findIndex(i=>['fail','blocked','changed'].includes(i.status)))}
-  const c=r.items[index],busy=!!db.active
+  const c=r.items[index],busy=!!db.active,valid=sameTarget(r,get(r.project))
   const prev=$('logtext')?.scrollTop
-  $('other').innerHTML='<div class="filters">'+btn('pick','← 返回工作台',r.project)+btn('copy','复制报告')+(r.status==='running'?btn('stop','停止运行',r.id,'danger'):btn('again','重新运行',r.id))+(r.issue?btn('issue','关联问题',r.issue):'')+'</div><section class="panel"><div class="panelhead"><h3>'+esc(r.name)+' · '+modes[r.mode]+' '+pill(states[s],s)+'</h3><small>'+done+' / '+r.items.length+' 项 · '+date(r.created)+'</small></div><div class="summary"><small>'+esc(r.folder||r.url)+' · '+r.frequency+' · '+r.priority+'</small><div>'+esc(r.request)+'</div></div><progress class="progress" value="'+done+'" max="'+r.items.length+'"></progress><div class="report"><div>'+r.items.map((i,k)=>btn('item','<span class="grow">'+(r.rounds>1?'第 '+i.round+' 轮 · ':'')+esc(i.title)+'</span>'+pill(states[i.status],i.status),k,'listrow '+(k===index?'active':''))).join('')+'</div><div class="log"><h3>'+esc(c.title)+'</h3><small>'+states[c.status]+' · 第 '+c.round+' 轮 · '+((c.ms??(c.start?Date.now()-c.start:0))/1000).toFixed(2)+' s</small><pre id="logtext">'+esc([c.command,c.output||'暂无输出'].filter(Boolean).join('\n\n'))+'</pre><div class="actions">'+(!busy&&c.kind!=='agent'?btn('retry','单项复测'):'')+(!busy&&get(r.project)?.local?btn('agent','交给 Codex 排查')+btn('repair','排查并修复','','primary'):'')+'</div></div></div></section>'
+  $('other').innerHTML='<div class="filters">'+btn('pick','← 返回工作台',r.project)+btn('copy','复制报告')+(r.status==='running'?btn('stop','停止运行',r.id,'danger'):valid?btn('again','重新运行',r.id):'')+(r.issue?btn('issue','关联问题',r.issue):'')+'</div><section class="panel"><div class="panelhead"><h3>'+esc(r.name)+' · '+modes[r.mode]+' '+pill(states[s],s)+'</h3><small>'+done+' / '+r.items.length+' 项 · '+date(r.created)+'</small></div><div class="summary">'+(valid?'':'<p class="note">项目地址已变更。此记录仅供查看，请回到工作台选择当前项目。</p>')+'<small>'+esc(r.folder||r.url)+' · '+r.frequency+' · '+r.priority+'</small><div>'+esc(r.request)+'</div></div><progress class="progress" value="'+done+'" max="'+r.items.length+'"></progress><div class="report"><div>'+r.items.map((i,k)=>btn('item','<span class="grow">'+(r.rounds>1?'第 '+i.round+' 轮 · ':'')+esc(i.title)+'</span>'+pill(states[i.status],i.status),k,'listrow '+(k===index?'active':''))).join('')+'</div><div class="log"><h3>'+esc(c.title)+'</h3><small>'+states[c.status]+' · 第 '+c.round+' 轮'+variantLabel(c)+' · '+((c.ms??(c.start?Date.now()-c.start:0))/1000).toFixed(2)+' s</small><pre id="logtext">'+esc([c.command,c.output||'暂无输出'].filter(Boolean).join('\n\n'))+'</pre><div class="actions">'+(valid&&!busy&&c.kind!=='agent'?btn('retry','单项复测'):'')+(valid&&!busy&&get(r.project)?.local?btn('agent','交给 Codex 排查')+btn('repair','排查并修复','','primary'):'')+'</div></div></div></section>'
   if(prev)$('logtext').scrollTop=prev
 }
 function ticketText(r,c){return [r.request,c.title,c.command,c.output?.slice(-3400)].filter(Boolean).join('\n')}
@@ -134,8 +140,16 @@ async function openRun(id){
 }
 async function openIssue(id){
   issue=await api('detail',{id})
-  const i=issue
-  dialog('问题详情','<h3 class="wrap">'+esc(i.title)+'</h3><small>'+esc(i.name)+' · '+date(i.created)+(i.count?' · '+(i.vary?'变体':'固定场景')+'失败 '+i.failed+'/'+i.count:'')+'</small><pre>'+esc(i.detail||i.title)+'</pre><div class="row">'+select('ip',priorities,i.priority,'紧急程度')+select('ifreq',frequencies,i.frequency,'复现')+select('is',statuses,i.state,'状态')+btn('tag','保存标注')+'</div><div class="actions">'+(db.runs.some(r=>r.id===i.run)?btn('run','查看原记录',i.run):'')+btn('copyIssue','复制问题')+(get(i.project)?.local?btn('iaudit','Codex 排查')+btn('ifix','排查并修复','','primary'):'')+'</div>')
+  const i=issue,p=get(i.project),valid=sameTarget(i,p)
+  const canRetry=valid&&!db.active&&p.cases.some(c=>c.key===i.key)
+  const links=new Map([[i.run,'首次记录']])
+  if(i.latestRun!==i.run)links.set(i.latestRun,'最近复测')
+  if(i.lastAgentRun)links.set(i.lastAgentRun,'最近排查')
+  const history=[...links].filter(([id])=>db.runs.some(r=>r.id===id)).map(([id,title])=>btn('run',title,id)).join('')
+  dialog('问题详情','<h3 class="wrap">'+esc(i.title)+'</h3><small>'+esc(i.name)+' · '+date(i.created)+variantLabel(i)+(i.count?' · 最近失败 '+i.failed+'/'+i.count:'')+'</small>'+
+    (valid?'':'<p class="note">原项目地址已更改或无法确认，已保留历史内容。请在工作台选择项目后重新登记。</p>')+
+    '<pre>'+esc(i.detail||i.title)+'</pre><div class="row">'+select('ip',priorities,i.priority,'紧急程度')+select('ifreq',frequencies,i.frequency,'复现')+select('is',statuses,i.state,'状态')+btn('tag','保存标注')+'</div>'+
+    '<div class="actions">'+history+btn('copyIssue','复制问题')+(canRetry?btn('retryIssue','按原输入复测'):'')+(valid&&p.local?btn('iaudit','Codex 排查')+btn('ifix','排查并修复','','primary'):'')+'</div>')
 }
 function addForm(p={},edit=false){
   dialog(edit?'编辑项目':'接入项目','<div class="form"><label>项目名称<input id="pname" value="'+esc(p.name)+'" placeholder="留空时自动识别"></label><label>本地源码目录<span class="folderPicker"><input id="folder" value="'+esc(p.folder)+'" placeholder="例如 D:\\Projects\\my-app">'+btn('browse','浏览…')+'</span></label><label>云端检查地址<input id="url" value="'+esc(p.url)+'" placeholder="https://example.com/health"></label><label>别名或会话链接（逗号分隔）<input id="aliases" value="'+esc(p.aliases?.join('，'))+'" placeholder="日报，DailyScope，codex://threads/…"></label><p class="hint">目录和网址至少填写一项。只接入可信项目，巡检会执行选中的项目测试。云端仅发送一次不带凭据的 GET 请求，填写源码目录后可交给 Codex。</p></div><div class="actions">'+btn('discover','扫描目录')+btn('saveProject',edit?'保存':'接入并选择',edit?p.id:'','primary')+'</div>')
@@ -152,7 +166,7 @@ function identify(){
   const text=body()
   matches=locate(text,[...db.projects,...candidates])
   if(matches.length===1&&matches[0].id){
-    if(project?.id!==matches[0].id){focusProject(matches[0].id);draw()}
+    if(project?.id!==matches[0].id){resetTags();focusProject(matches[0].id);draw()}
     $('match').innerHTML='已定位到 '+esc(project.name)+(mode==='suite'?' · 巡检只执行下方场景。'+btn('mode','按描述交给 Codex','audit','tiny'):'')
   }else if(matches.length){
     $('match').innerHTML=(matches.length>1?'请确认目标项目 ':'发现未接入的项目 ')+matches.map(p=>p.id?btn('resolve',esc(p.name),p.id,'tiny'):btn('choose',esc(p.name),candidates.indexOf(p),'tiny')).join(' ')
@@ -183,7 +197,7 @@ async function start(){
   if(mode==='manual'){
     if(!request)throw Error('请描述问题')
     await api('issue',{...data,project:project.id,title:request.split('\n')[0],detail:request})
-    $('request').value='';identify();await refresh();view='issue';filter={};draw()
+    $('request').value='';resetTags();identify();await refresh();view='issue';filter={};draw()
   }else if(mode==='audit'){
     if(!request)throw Error('请填写要排查的问题')
     confirmJob(project,data)
@@ -193,18 +207,20 @@ async function start(){
   }
 }
 function choose(id){
+  if(id!==project?.id)resetTags()
   focusProject(id);matches=[];$('match').textContent='已选择 '+project.name
-  if(view!=='home'){$('request').value='';mode='suite'}
+  if(view!=='home'){$('request').value='';resetTags();mode='suite'}
   else if(mode==='suite')$('request').value=''
   view='home';draw()
 }
 function handoff(source,fix){
   const i=source?issue:null,r=current,c=!i?r.items[index]:null
   const p=get(i?.project||r.project)
+  if(!sameTarget(i||r,p))throw Error('项目地址已变更，请重新选择')
   const request=i?i.title+'\n'+i.detail:ticketText(r,c)
   const key=i?i.key:c.key
   const keys=p.cases.some(k=>k.key===key)?[key]:p.cases.filter(k=>k.kind!=='http'&&k.kind!=='npm').map(k=>k.key)
-  confirmJob(p,{mode:fix?'repair':'audit',request:request.slice(0,5800),rounds:1,keys,priority:(i||r).priority,frequency:(i||r).frequency,issue:i?.id})
+  confirmJob(p,{mode:fix?'repair':'audit',request:request.slice(0,5800),rounds:1,keys,priority:(i||r).priority,frequency:(i||r).frequency,issue:i?.id,variant:(i||c).variant,sourceRun:i?undefined:r.id})
 }
 async function copy(text){
   await api('copy',{text})
@@ -214,7 +230,13 @@ async function copy(text){
 async function handle(op,id){
   if(op==='nav'){view=id;filter={};draw()}
   if(op==='pick'||op==='resolve')choose(id)
-  if(op==='mode'){if(!project)return addForm();mode=id;view='home';draw();identify();$('request').focus()}
+  if(op==='mode'){
+    if(!project)return addForm()
+    if(view==='issue'&&id==='manual'){
+      if(get(filter.filterProject))focusProject(filter.filterProject)
+      $('request').value='';resetTags()
+    }
+    mode=id;view='home';draw();identify();$('request').focus()}
   if(op==='all'){selected=selected.length===project.cases.length?[]:project.cases.map(c=>c.key);scenario()}
   if(op==='add'||op==='addManual')addForm()
   if(op==='edit')addForm(get(id),true)
@@ -244,10 +266,15 @@ async function handle(op,id){
     const keys=Array.from(document.querySelectorAll('input[name=after]:checked'),el=>el.value)
     await submit(p,{...data,request:$('task').value,keys,confirm:p.id})
   }
+  if(op==='retryIssue'){
+    const p=get(issue.project)
+    if(!sameTarget(issue,p))throw Error('项目地址已变更，请重新选择')
+    await submit(p,{mode:'suite',issue:issue.id,keys:[issue.key],variant:issue.variant,priority:issue.priority})
+  }
   if(op==='again'||op==='retry'){
     const r=current,p=get(r.project),c=r.items[index]
     if(r.folder!==p.folder||r.url!==p.url)throw Error('项目地址已变更，请在工作台重新选择')
-    const data={mode:r.mode,keys:[...new Set(r.items.filter(x=>x.kind!=='agent').map(x=>x.key))],rounds:r.rounds,vary:r.vary,request:r.request,priority:r.priority,frequency:r.frequency}
+    const data={mode:r.mode,sourceRun:r.id,issue:r.issue,variant:r.rounds===1?Math.max(...r.items.map(x=>x.variant||1)):undefined,keys:[...new Set(r.items.filter(x=>x.kind!=='agent').map(x=>x.key))],rounds:r.rounds,vary:r.vary,request:r.request,priority:r.priority,frequency:r.frequency}
     if(op==='retry')Object.assign(data,{mode:'suite',rounds:1,keys:[c.key],variant:c.variant,vary:false,frequency:'待确认'})
     if(data.mode==='suite')await submit(p,data)
     else confirmJob(p,data)
@@ -273,9 +300,9 @@ document.addEventListener('input',e=>{
   const t=e.target
   if(t.id==='request'){
     const tag=values=>values.find(v=>body().includes('【'+v+'】')||body().includes('['+v+']'))
+    identify()
     if(tag(priorities))$('priority').value=tag(priorities)
     if(tag(frequencies))$('frequency').value=tag(frequencies)
-    identify()
   }
   if(t.id==='search'){filter.search=t.value;listing()}
   if(t.id==='find')found()

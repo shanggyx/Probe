@@ -1,16 +1,17 @@
 {
   "name": "probe-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.cjs",
-    "test:desktop": "node tests/ui.cjs",
+    "test:desktop": "node tests/ui.cjs && node tests/desktop-regression.cjs",
     "build": "node build.cjs",
-    "installer": "node build.cjs --installer"
+    "installer": "node build.cjs --installer",
+    "test:self": "node tests/self.cjs"
   },
   "dependencies": {
     "playwright-core": "1.65.2"
