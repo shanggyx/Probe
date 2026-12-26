@@ -16,7 +16,7 @@ async function main(){
   const provider=process.env.PROBE_LIVE_PROVIDER||'codex'
   const files=provider==='codex'?[]:[process.env.PROBE_LIVE_FILE]
   console.log('Probe +',provider,p.folder,keys,'→',root)
-  const run=app.action('start',{project:id,folder:p.folder,url:p.url,mode:'cycle',provider,files,keys,request,confirm:id})
+  const run=app.action('start',{project:id,folder:p.folder,url:p.url,mode:'cycle',provider,files,keys,request,confirm:id,authorizeRepair:true})
   process.once('SIGINT',()=>app.stop())
   let last=''
   while(app.isBusy()){

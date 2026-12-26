@@ -22,6 +22,7 @@ async function main(){
   delete env.ELECTRON_RUN_AS_NODE
   const executablePath=process.argv[2]?path.resolve(process.argv[2]):require('electron')
   const args=['--user-data-dir='+profile,...(process.argv[2]?[]:[path.resolve(__dirname,'..')])]
+  if(process.env.PROBE_TEST_BACKGROUND==='1')args.push('--window-position=-12000,-12000','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows')
   const failures=[]
   function check(label,actual,expected){
     if(actual===expected)console.log('PASS',label)
@@ -69,6 +70,16 @@ async function main(){
     }
     await p.waitForSelector('.welcome')
     const beta=await add(b),alpha=await add(a)
+    await click('mode','manual')
+    await p.fill('#request','')
+    await click('start')
+    await p.waitForSelector('#toast:not([hidden])')
+    check('验证提示说明缺少内容',await p.innerText('#toast'),'请描述问题')
+    await p.fill('#request','先复查表单的显示状态')
+    check('改写草稿撤销过时提示',await p.isVisible('#toast'),false)
+    check('过时提示不会被无障碍设备重复朗读',await p.textContent('#toast'),'')
+    await p.fill('#request','')
+    await click('mode','suite')
     await p.selectOption('#priority','紧急')
     await p.selectOption('#frequency','必现')
     await p.selectOption('#target',beta)

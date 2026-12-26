@@ -1,7 +1,7 @@
 'use strict'
 function locate(text,rows){
   const normalize=s=>s.normalize('NFKC').toLowerCase()
-  const isBoundary=ch=>!ch||/[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}"'.,!?;:。、]/u.test(ch)
+  const isBoundary=ch=>!ch||/[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}"'.,!?;:。、/+&|\\]/u.test(ch)
   const raw=normalize(text),offsets=[]
   const input=raw.replace(/[\s_.\-\\/]+|[^\s_.\-\\/]/g,(token,i)=>{
     if(/^[\s_.\-\\/]/.test(token))return ''
@@ -11,9 +11,10 @@ function locate(text,rows){
   if(!input)return []
   const hits=[]
   for(const row of rows){
-    const words=[row.name,...(row.keywords||row.aliases||[]),row.folder?.split(/[\\/]/).pop()].filter(Boolean)
+    const words=[row.name,...(row.keywords||[]),...(row.aliases||[]),row.folder?.split(/[\\/]/).pop()].filter(Boolean)
     for(const word of new Set(words)){
       const value=normalize(word).replace(/[\s_.\-\\/]+/g,'')
+      if(/^\d+$/.test(value)&&word!==row.name&&!(row.id&&row.aliases?.includes(word)))continue
       const singleHan=/^\p{Script=Han}$/u.test(value)
       if(value.length<2&&!singleHan)continue
       for(let start=input.indexOf(value);start>=0;start=input.indexOf(value,start+1)){

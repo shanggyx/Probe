@@ -32,9 +32,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[INI]
+Filename: "{app}\Probe.install.ini"; Section: "Setup"; Key: "Installed"; String: "1"; Flags: uninsdeleteentry uninsdeletesectionifempty
+
 [Icons]
-Name: "{autoprograms}\Probe"; Filename: "{app}\Probe.exe"
-Name: "{autodesktop}\Probe"; Filename: "{app}\Probe.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Probe"; Filename: "{app}\Probe.exe"; IconFilename: "{app}\Probe.ico"; AppUserModelID: "io.github.shanggyx.Probe"
+Name: "{autodesktop}\Probe"; Filename: "{app}\Probe.exe"; IconFilename: "{app}\Probe.ico"; AppUserModelID: "io.github.shanggyx.Probe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Probe.exe"; Description: "{cm:LaunchProgram,Probe}"; Flags: nowait postinstall skipifsilent

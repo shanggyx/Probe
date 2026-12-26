@@ -10,6 +10,7 @@ async function main(){
   fs.writeFileSync(path.join(folder,'example.test.cjs'),"require('node:test')('hello',()=>{})")
   const executablePath=process.argv[2]?path.resolve(process.argv[2]):require('electron')
   const args=['--user-data-dir='+profile,...(process.argv[2]?[]:['.'])]
+  if(process.env.PROBE_TEST_BACKGROUND==='1')args.push('--window-position=-12000,-12000','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows')
   const env={...process.env}
   delete env.ELECTRON_RUN_AS_NODE
   if(process.argv[2])env.PATH=process.env.SystemRoot+'\\System32'
@@ -68,7 +69,15 @@ async function main(){
     await p.waitForSelector('.report .pill.pass')
     await p.waitForSelector('.panelhead .pill.pass')
     await btn('retry')
-    await p.waitForTimeout(1600)
+    // A promise is truthy in several desktop runners. Poll the resolved state.
+    const deadline=Date.now()+30000
+    while(true){
+      const state=await p.evaluate(()=>window.probe.action('state'))
+      if(!state.active&&state.runs.length===2&&state.runs.every(r=>r.status==='done'))break
+      if(Date.now()>deadline)throw Error('重试结果未在 30 秒内保存')
+      await new Promise(resolve=>setTimeout(resolve,40))
+    }
+    await p.waitForSelector('.report .pill.pass')
     await btn('nav','history')
     await p.waitForSelector('#listing .listrow:nth-child(2)')
     await btn('nav','home')

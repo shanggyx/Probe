@@ -74,7 +74,7 @@ function snapshot(root,relative){
   const bytes=fs.readFileSync(dest)
   if(!require('node:buffer').isUtf8(bytes)||bytes.includes(0))throw Error('请选择 UTF-8 文本源码')
   const text=bytes.toString('utf8')
-  if(/-----BEGIN [\w ]*PRIVATE KEY-----|\bsk-[\w-]{16,}|(?:api[_-]?key|password|access_token)\s*[:=]\s*['"][^'"\s]{10,}/i.test(text))throw Error('文件疑似含有凭据，请先移除')
+  if(/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:sk-[\w-]{16,}|AIza[\w-]{30,}|AQ\.[\w-]{30,})|(?:api[_-]?key|password|access_token)\s*[:=]\s*['"][^'"\s]{10,}/i.test(text))throw Error('文件疑似含有凭据，请先移除')
   return {dest,text,root,relative}
 }
 function replaceExact(original,edits,signal){
@@ -120,20 +120,30 @@ async function request(id,prompt,signal,executable,processRun){
   const cli=resolveCLI(id,executable)
   if(!cli)throw Error('找不到 '+definitions[id][0])
   const args={
-    cursor:['--print','--mode','ask','--sandbox','enabled','--output-format','text'],
-    gemini:['--approval-mode','plan','--admin-policy',path.join(__dirname,'no-tools.toml'),'--output-format','text','-p','Read the request from stdin. Return JSON only.'],
+    codex:['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only','--color','never','-'],
+    // Cursor's native sandbox flag is macOS/Linux only. Keep Windows client policy and read-only ask mode.
+    cursor:['--print','--mode','ask',...(windows?[]:['--sandbox','enabled']),'--trust','--output-format','text'],
+    gemini:['--approval-mode','plan','--admin-policy',path.join(__dirname,'no-tools.toml'),'--skip-trust','--output-format','text','-p','Read the request from stdin. Return JSON only.'],
     agy:['--mode','plan','--sandbox','--disable-slash-commands','--input-format','stream-json','--output-format','stream-json','--print=']
   }[id]
   if(!args)throw Error('执行器无效')
   const input=id==='agy'?JSON.stringify({event:'user',message:{content:prompt}})+'\n':prompt
   let text='',diagnostic=''
-  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'probe-review-'))
+  let temp=os.tmpdir()
+  if(windows&&process.versions.electron&&process.type==='browser'){
+    temp=path.join(require('electron').app.getPath('userData'),'Temp')
+    fs.mkdirSync(temp,{recursive:true})
+    if(fs.lstatSync(temp).isSymbolicLink())throw Error('排查临时目录不能是链接或联接目录')
+  }
+  const cwd=fs.mkdtempSync(path.join(temp,'probe-review-'))
   try{
+    // Trust applies only to this invocation in a new, empty directory, never the user's project.
+    if(fs.lstatSync(cwd).isSymbolicLink()||fs.readdirSync(cwd).length)throw Error('排查目录必须为空')
     const r=await processRun(cli[0],[...cli.slice(1),...args],{input,cwd,signal,timeout:240000,env:clientEnv(id),
       onLog:(s,channel)=>{if(channel==='stdout')text=(text+s).slice(-524288);else diagnostic=(diagnostic+s).slice(-2048)}})
     signal.throwIfAborted()
     if(r.error||r.code!==0){
-      const msg=/quota|limit|capacity|429/i.test(diagnostic)?'额度或容量不足':/login|auth|sign in|credential/i.test(diagnostic)?'请检查登录状态':'请检查客户端状态与参数'
+      const msg=/quota|rate limit|capacity|429/i.test(diagnostic)?'额度或容量不足':/trust required|not trusted|not running in a trusted/i.test(diagnostic)?'客户端拒绝隔离目录':/login|auth|sign in|credential/i.test(diagnostic)?'请检查登录状态':'请检查客户端状态与参数'
       throw Error(definitions[id][0]+' 未完成，'+(r.error||msg+'，退出码 '+r.code))
     }
     if(id==='agy'){

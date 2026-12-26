@@ -93,6 +93,10 @@ test('自动修复需要具体目标、单轮写入授权和可执行复测项',
   }
   assert.throws(()=>plan({...p,local:false},data))
   const r=plan(p,data)
+  assert.equal(r.reviewRepair,true)
+  for(const flag of [false,1,'true',null])assert.equal(plan(p,{...data,authorizeRepair:flag}).reviewRepair,true)
+  assert.equal(plan(p,{...data,authorizeRepair:true}).reviewRepair,false)
+  assert.equal(plan(p,{...data,authorizeRepair:true,reviewRepair:true}).reviewRepair,true)
   assert.deepEqual(r.items.map(c=>c.key),['audit','repair','check'])
   assert.match(prompt(r,r.items[1]),/无法复现时返回 blocked/)
 })
