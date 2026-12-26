@@ -13,8 +13,10 @@ async function main(){
   const {id}=app.action('project',{folder:path.resolve(folder)})
   const p=app.action('state').projects[0]
   const request=fs.readFileSync(requestFile,'utf8').trim()
-  console.log('Probe + Codex',p.folder,keys,'→',root)
-  const run=app.action('start',{project:id,folder:p.folder,url:p.url,mode:'cycle',keys,request,confirm:id})
+  const provider=process.env.PROBE_LIVE_PROVIDER||'codex'
+  const files=provider==='codex'?[]:[process.env.PROBE_LIVE_FILE]
+  console.log('Probe +',provider,p.folder,keys,'→',root)
+  const run=app.action('start',{project:id,folder:p.folder,url:p.url,mode:'cycle',provider,files,keys,request,confirm:id})
   process.once('SIGINT',()=>app.stop())
   let last=''
   while(app.isBusy()){

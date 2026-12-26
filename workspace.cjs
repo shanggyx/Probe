@@ -1,6 +1,7 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path')
 const {randomUUID}=require('node:crypto')
+const providers=require('./providers.cjs')
 const catalog=require('./catalog.cjs')
 const {local,clean,clip,plan,execute,classify,priorities,frequencies,executable,chromium}=require('./engine.cjs')
 function check(ok,message){if(!ok)throw Error(message)}
@@ -92,9 +93,16 @@ function createApp(root=local,notify=()=>{}){
     }
   }
   const summary=({items,...r})=>({...r,items:items.map(({output,...c})=>c)})
+  // Executable discovery walks PATH. Refresh on a short TTL, always re-check at launch.
+  let cli=new Map(),expires=0
   function state(){
-    return {projects:db.projects.map(describeCached),runs:db.runs.map(summary),issues:db.issues.map(({detail,...i})=>i),
-      active:active?.id,roots:db.roots,codex:!!executable('codex'),browser:!!chromium()}
+    if(Date.now()>=expires){
+      cli=new Map(providers.ids.filter(id=>!id.endsWith('-api')).map(id=>[id,providers.describe(id,executable)]))
+      expires=Date.now()+30000
+    }
+    const options=providers.ids.map(id=>cli.get(id)||providers.describe(id,executable))
+    return {providers:options,projects:db.projects.map(describeCached),runs:db.runs.map(summary),issues:db.issues.map(({detail,...i})=>i),
+      active:active?.id,roots:db.roots,codex:options[0].ready,browser:!!chromium()}
   }
   function action(route,data){
     if(route==='state')return state()
@@ -135,6 +143,7 @@ function createApp(root=local,notify=()=>{}){
       check(!active,'已有任务正在运行')
       check(p.folder===data.folder&&p.url===data.url,'目标地址变了，请刷新后确认')
       const run=plan(p,data)
+      if(run.provider)check(providers.describe(run.provider,executable).ready,'此执行器不可用，请核对安装与配置')
       if(data.sourceRun){
         check(sameTarget(find(db.runs,data.sourceRun),p),'原记录与当前项目地址不一致，请重新选择项目')
       }

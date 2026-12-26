@@ -29,6 +29,21 @@ else{
     ipcMain.handle('probe:action',async(event,route,data)=>{
       if(event.sender!==wc||event.senderFrame!==wc.mainFrame||event.senderFrame.url!==pathToFileURL(entry).href)throw Error('无法识别窗口')
       try{
+        if(route==='configure'){
+          if(workspace.isBusy())throw Error('请等当前任务完成')
+          const api=require('./api-providers.cjs')
+          api.configure(data.id,data.key,data.model)
+          return api.describe(data.id)
+        }
+        if(route==='pickSource'){
+          const p=workspace.action('state').projects.find(t=>t.id===data?.project)
+          if(!p?.local)throw Error('请先接入本地项目')
+          const choice=await dialog.showOpenDialog(win,{defaultPath:p.folder,properties:['openFile'],title:'选择要发给模型的源码文件'})
+          if(choice.canceled)return ''
+          const relative=path.relative(p.folder,choice.filePaths[0])
+          require('./providers.cjs').snapshot(p.folder,relative)
+          return relative
+        }
         if(route==='browse'||route==='scanRoot'){
           const choice=await dialog.showOpenDialog(win,{properties:['openDirectory'],title:route==='browse'?'选择项目目录':'选择需要扫描的父目录'})
           if(choice.canceled)return ''

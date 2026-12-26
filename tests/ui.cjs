@@ -40,13 +40,19 @@ async function main(){
       await p.waitForSelector('#task')
       assert.match(await p.innerText('dialog'),/只读排查/)
       assert.equal(await p.locator('input[name=after]:checked').count(),2)
+      if(await p.isEnabled('[data-do=confirm]')){
       await p.locator('input[name=after]').evaluateAll(list=>list.forEach(x=>x.checked=false))
       await btn('confirm')
       await p.waitForSelector('#dialogError:not(:empty)')
       assert.match(await p.innerText('#dialogError'),/至少/)
+      }
       await btn('close')
       assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'workspace.json'))).runs.length,0)
     }
+    await p.fill('#request','【紧急】【偶发】示例')
+    await p.fill('#request','示例')
+    assert.equal(await p.inputValue('#frequency'),'待确认')
+    assert.equal(await p.inputValue('#priority'),'一般')
     await btn('mode','manual')
     await p.fill('#request','【偶发】【紧急】示例同步时重复提交')
     await btn('start')

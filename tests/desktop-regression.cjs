@@ -128,7 +128,7 @@ async function main(){
     await click('run',initial)
     await p.waitForSelector('#logtext')
     // Positive control ensures a missing CLI cannot turn a broken guard green.
-    if(await p.locator('#tools').innerText().then(text=>text.includes('Codex CLI 已检测到')))assert(await mayHandoff('repair'),'原始目录必须可打开修复确认框')
+    if(await p.locator('#provider option[value=codex]').innerText().then(text=>!text.includes('未检测到')))assert(await mayHandoff('repair'),'原始目录必须可打开修复确认框')
     await nav('manage')
     await click('edit',alpha)
     await p.fill('#folder',moved)

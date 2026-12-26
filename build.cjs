@@ -16,7 +16,7 @@ async function build(){
   fs.cpSync(runtime,stage,{recursive:true,filter:f=>!['default_app.asar','electron.exe'].includes(path.basename(f))})
   const app=output('resources/app')
   fs.mkdirSync(path.join(app,'web'),{recursive:true})
-  const files=['main.cjs','preload.cjs','workspace.cjs','engine.cjs','catalog.cjs','probes.cjs','answer.json','web/index.html','web/icon.svg','web/icon.png','web/style.css','web/ui.js','web/match.js']
+  const files=['main.cjs','preload.cjs','workspace.cjs','engine.cjs','providers.cjs','api-providers.cjs','no-tools.toml','catalog.cjs','probes.cjs','answer.json','web/index.html','web/icon.svg','web/icon.png','web/style.css','web/ui.js','web/match.js']
   for(const file of files)fs.copyFileSync(path.join(__dirname,file),path.join(app,file))
   const {name,version,main,productName}=pkg
   fs.writeFileSync(path.join(app,'package.json'),JSON.stringify({name,version,main,productName}))
