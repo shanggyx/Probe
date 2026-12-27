@@ -7,24 +7,38 @@
 <link rel="icon" href="./icon.png">
 <link rel="stylesheet" href="./style.css">
 <link rel="stylesheet" href="./gallery.css">
+<link rel="stylesheet" href="./shell.css">
+<link rel="stylesheet" href="./connections.css">
 <title>Probe · 探针</title>
 <script src="./limits.js" defer></script>
 <script src="./route-weights.js" defer></script>
 <script src="./route-engine.js" defer></script>
 <script src="./match.js" defer></script>
 <script src="./flows.js" defer></script>
+<script src="./cases.js" defer></script>
 <script src="./gallery.js" defer></script>
 <script src="./shots.js" defer></script>
+<script src="./update-schedule.js" defer></script>
+<script src="./shell.js" defer></script>
+<script src="./runner-routing.js" defer></script>
+<script src="./runners.js" defer></script>
+<script src="./connections.js" defer></script>
 <script src="./ui.js" defer></script>
 </head>
 <body>
-<aside>
+<div id="titlebar">
+ <div id="windowTools"></div>
+ <div id="menuBar" role="menubar" aria-label="应用菜单"></div>
+</div>
+<div id="menuLayer" hidden><div id="menuItems" role="menu"></div></div>
+<aside id="sidebar">
  <div class="brand"><img src="./icon.png" alt="">Probe <span>探针</span></div>
  <nav id="nav"></nav>
  <div class="rule"></div>
  <div class="sidehead">我的项目<button data-do="add" aria-label="接入项目" class="flat">＋</button></div>
  <div id="projects"></div>
  <div class="notices"><div id="toast" role="status" hidden></div></div>
+ <div id="sideTools"></div>
  <div class="foot"><span class="live"></span><span id="health">正在启动</span><small id="version"></small></div>
 </aside>
 <main>
@@ -36,7 +50,7 @@
    <div id="modes"></div>
    <div class="compose">
     <div class="shot-field">
-     <textarea id="request" rows="2" maxlength="5000" aria-label="排查要求"></textarea>
+     <textarea id="request" spellcheck="false" rows="2" maxlength="5000" aria-label="排查要求"></textarea>
      <input id="shotFiles" type="file" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif">
      <button type="button" id="pickShots" aria-label="添加截图，仅在本机预览" title="添加截图 · 仅在本机预览"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg></button>
     </div>
@@ -49,6 +63,7 @@
      <select id="priority" aria-label="紧急程度"><option>一般</option><option>紧急</option><option>低优先</option></select>
      <button class="primary" id="start" data-do="start"></button>
     </div>
+    <div id="resizeGrip" role="slider" aria-label="输入区高度" aria-controls="request" aria-orientation="vertical" title="拖动调整高度，双击恢复默认" tabindex="0"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3 M8 13 13 8"/></svg></div>
    </div>
   </section>
   <div class="grid"><section class="panel" id="scenario"></section><section class="panel" id="recent"></section></div>

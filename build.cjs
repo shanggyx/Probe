@@ -4,7 +4,9 @@ const fs=require('node:fs'),path=require('node:path')
 const {execFileSync}=require('node:child_process')
 const {NtExecutable,NtExecutableResource,Data,Resource}=require('resedit')
 const pkg=require('./package.json')
-const out=path.join(__dirname,'dist'),base='Probe-'+pkg.version+'-win-x64'
+// A candidate must not replace the installed app's local update feed during QA.
+const out=process.env.PROBE_BUILD_OUTPUT||path.join(__dirname,'dist'),base='Probe-'+pkg.version+'-win-x64'
+if(!path.isAbsolute(out))throw Error('Use an absolute build output directory')
 const stage=path.join(out,base)
 const output=name=>path.join(stage,name)
 const run=(exe,args,opts={})=>execFileSync(exe,args,{windowsHide:true,stdio:'inherit',...opts})
@@ -16,7 +18,7 @@ async function build(){
   fs.cpSync(runtime,stage,{recursive:true,filter:f=>!['default_app.asar','electron.exe'].includes(path.basename(f))})
   const app=output('resources/app')
   fs.mkdirSync(path.join(app,'web'),{recursive:true})
-  const files=['main.cjs','preload.cjs','workspace.cjs','repair-review.cjs','test-evidence.cjs','workflow.cjs','engine.cjs','providers.cjs','api-providers.cjs','no-tools.toml','catalog.cjs','probes.cjs','answer.json','web/index.html','web/icon.svg','web/icon.png','web/style.css','web/ui.js','web/flows.js','web/match.js','web/limits.js','web/gallery.js','web/gallery.css','web/shots.js','web/route-weights.js','web/route-engine.js']
+  const files=['updater.cjs','publisher.pem','main.cjs','preload.cjs','workspace.cjs','repair-review.cjs','test-evidence.cjs','workflow.cjs','casebook.cjs','web/cases.js','engine.cjs','providers.cjs','project-scope.cjs','api-providers.cjs','api-settings.cjs','web/runner-routing.js','web/runners.js','web/connections.js','web/connections.css','no-tools.toml','catalog.cjs','probes.cjs','answer.json','CHANGELOG.md','web/update-schedule.js','web/shell.js','web/shell.css','web/index.html','web/icon.svg','web/icon.png','web/style.css','web/ui.js','web/flows.js','web/match.js','web/limits.js','web/gallery.js','web/gallery.css','web/shots.js','web/route-weights.js','web/route-engine.js']
   for(const file of files)fs.copyFileSync(path.join(__dirname,file),path.join(app,file))
   const {name,version,main,productName}=pkg
   fs.writeFileSync(path.join(app,'package.json'),JSON.stringify({name,version,main,productName}))
@@ -34,7 +36,26 @@ async function build(){
   res.outputResource(exe)
   fs.writeFileSync(output('Probe.exe'),Buffer.from(exe.generate()))
   if(process.argv.includes('--installer')){
-    run(process.env.ISCC_PATH||'iscc.exe',['/Qp','/DAppVersion='+version,'/DStage='+stage,path.join(__dirname,'installer.iss')])
+    const hash=f=>require('node:crypto').createHash('sha256').update(fs.readFileSync(f)).digest('hex')
+    const reused=[]
+    function collect(dir){
+      for(const ent of fs.readdirSync(dir,{withFileTypes:true})){
+        const file=path.join(dir,ent.name)
+        if(file===app){collect(path.join(app,'node_modules'));continue}
+        if(file===output('Probe.exe')||file===output('Probe.ico'))continue
+        if(ent.isDirectory())collect(file)
+        else if(ent.isFile())reused.push(hash(file)+'  '+path.relative(stage,file))
+        else throw Error('Unexpected runtime entry: '+ent.name)
+      }
+    }
+    collect(stage)
+    const manifest=path.join(out,'Probe-'+version+'-runtime.sha256')
+    fs.writeFileSync(manifest,reused.sort().join('\r\n')+'\r\n')
+    const args=['/Q','/O'+out,'/DAppVersion='+version,'/DStage='+stage]
+    const compile=extra=>run(process.env.ISCC_PATH||'iscc.exe',[...args,...extra,path.join(__dirname,'installer.iss')])
+    compile([])
+    compile(['/DDelta','/DManifest='+manifest,'/DLauncherHash='+hash(output('Probe.exe'))])
+    run('pwsh.exe',['-NoProfile','-File',path.join(__dirname,'sign-update.ps1'),'-Output',fs.realpathSync.native(out),'-Version',version])
   }
   run('tar.exe',['-a','-cf',base+'.zip',base],{cwd:out})
   console.log('Ready: '+stage)

@@ -89,11 +89,14 @@ function describe(p){
   const cases=[]
   if(p.url)cases.push(['http','访问服务时，响应是否成功且未超时？','http','GET'])
   if(ok){
+    const generated=/^probe-[a-f0-9]{16}\.test\.cjs$/
+    const added=entries(p.folder).filter(e=>e.isFile()&&generated.test(e.name)).map(e=>e.name).sort()
+    for(const file of added.slice(0,32))cases.push(['test:'+file,'样例回归 · '+file,'test',file])
     const adapter=adapters.find(([a,b])=>has(a)&&has(b))
     if(adapter)cases.push(...adapter[2])
     else{
       const files=['test','tests','.'].flatMap(d=>entries(path.join(p.folder,d)).filter(e=>e.isFile()&&/\.(test|spec)\.[cm]?js$/i.test(e.name)).map(e=>path.posix.join(d,e.name)))
-      for(const f of files.sort().slice(0,32))cases.push(['test:'+f,'运行 '+f,'test',f])
+      for(const f of files.filter(file=>!generated.test(file)).sort().slice(0,32))cases.push(['test:'+f,'运行 '+f,'test',f])
       if(has('package.json')){
         let pkg
         try{pkg=JSON.parse(read(path.join(p.folder,'package.json')))}catch{}

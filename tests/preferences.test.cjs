@@ -1,0 +1,30 @@
+'use strict'
+const {test}=require('node:test'),assert=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+const {createApp}=require('../workspace.cjs')
+test('Settings persist only the selected defaults and keep the old limit control working',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'probe-settings-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const {action}=createApp(dir)
+  assert.equal(action('state').defaultProvider,'codex')
+  action('preferences',{defaultProvider:'cursor',maxRounds:992,authorizeRepair:true,key:'never-save-this-field'})
+  action('roundLimit',{maxRounds:329})
+  const state=createApp(dir).action('state')
+  assert.equal(state.defaultProvider,'cursor')
+  assert.equal(state.maxRounds,329)
+  assert.equal(state.runs.length,0)
+  const file=path.join(dir,'workspace.json')
+  const snapshot=fs.readFileSync(file,'utf8')
+  assert.doesNotMatch(snapshot,/never-save-this-field|authorizeRepair/)
+  for(const data of [
+    {maxRounds:9000,defaultProvider:'unknown'},{maxRounds:-1,defaultProvider:'codex'},
+    {defaultProvider:'codex'},{maxRounds:1}
+  ])assert.throws(()=>action('preferences',data))
+  assert.equal(fs.readFileSync(file,'utf8'),snapshot)
+  assert.equal(action('state').defaultProvider,'cursor')
+  assert.equal(action('state').maxRounds,329)
+  fs.mkdirSync(file+'.tmp')
+  assert.throws(()=>action('preferences',{maxRounds:1,defaultProvider:'codex'}))
+  assert.equal(action('state').defaultProvider,'cursor')
+  assert.equal(action('state').maxRounds,329)
+})

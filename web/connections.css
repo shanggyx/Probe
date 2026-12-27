@@ -1,0 +1,84 @@
+#tools .openConnections{gap:6px;border-color:transparent;background:#f5f5f6;color:#34363b;padding:8px 11px}
+#tools .openConnections:hover{background:#eaeaed}
+#tools .openConnections svg{width:17px;height:17px}
+#tools{flex-wrap:wrap;justify-content:flex-end}
+header h1{flex:none}
+.apiPrefLink{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 0;border-top:1px solid var(--line)}
+.apiPrefLink p{margin:2px 0 0;font-size:12px;font-weight:400;color:var(--muted)}
+.apiPrefLink button{font-size:13px}
+#connections{width:min(598px,94vw);padding-inline:25px;max-height:calc(100vh - 92px);scroll-padding:106px 0 88px}
+#connections .spread{padding:18px 0 12px;margin:0}
+#apiTabs{display:flex;gap:20px;border-bottom:1px solid #e7e8ec;margin-bottom:18px}
+#apiTabs button{padding:6px 2px 10px;color:#666970;border:0;border-radius:0;border-bottom:2px solid transparent;background:transparent}
+#apiTabs button:hover{color:#151619}
+#apiTabs [aria-pressed=true]{color:#161719;font-weight:650;border-bottom-color:currentColor}
+.apiFields label{display:block;font-size:13px;font-weight:600;line-height:1.7}
+.apiFields label>span{color:#656971;float:right;font-size:12px;font-weight:400}
+.apiFields input:not([type=checkbox]),.apiFields select{
+ display:block;font-size:14px;font-weight:400;width:100%;min-width:0;margin-top:5px;
+ padding:8px 11px;height:39px;border-radius:9px;border:1px solid #dcdde1;background:white
+}
+.apiFields .apiForget{margin-top:7px;cursor:pointer;font-weight:400;font-size:12px;color:#565b62}
+.apiFields input[type=checkbox]{vertical-align:middle;margin:0 6px 2px 0;accent-color:#222}
+#connections [hidden]{display:none}
+.apiPair{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;margin-top:16px}
+.apiGuide{margin:6px 0 16px;color:#656a72;font-size:12px;line-height:1.65}
+.apiWarning,.apiMessage:not(:empty){margin:10px 0 12px;color:#774508;background:#fff5e6;padding:9px 11px;border-radius:9px;font-size:13px;overflow-wrap:anywhere}
+.apiMessage.ok:not(:empty){color:#13634d;background:#e8f7ef}
+.apiMessage.error:not(:empty){color:#a82d25;background:#fff0ef}
+.apiPrivacy{margin:12px 0 8px;padding-top:10px;border-top:1px solid #eee}
+#connections .actions{margin-top:0;border-top:none}
+#apiDefaults{margin-right:auto;font-size:13px;color:#50535a}
+#flowConnection,.routehint,.channel small{overflow-wrap:anywhere}
+#flowConnection:not(:empty){margin-top:8px}
+@media(max-width:1080px){
+ #tools{gap:6px}
+ #tools .openConnections span{display:none}
+ #tools select{max-width:163px}
+}
+@media(max-width:930px){#tools select{max-width:145px}#tools button{padding-inline:10px}}
+@media(max-height:730px){
+ #connections{padding-inline:21px;max-height:calc(100vh - 82px)}
+ #connections .spread{padding:10px 0 6px}
+ #apiTabs{margin-bottom:12px}
+ .apiPair{margin-top:10px}
+ .apiGuide{margin:6px 0 9px}
+}
+
+.runnerLinks,.runnerButtons,.runnerHead,.runnerRow,.runnerImpact>div{display:flex;align-items:center;gap:8px}
+.runnerHead,.runnerImpact>div{justify-content:space-between}
+.runnerLinks button,.runnerRow button{font-size:13px}
+.runnerRow button.flat{padding:6px 10px;border-radius:7px}
+.runnerRow button.flat.danger{color:#a4443a}
+.runnerRow button.danger:hover,.runnerButtons .danger:hover{color:#ac3427;background:#fff0ee}
+#connections:has(#runnerPanel:not([hidden])){width:min(636px,94vw)}
+#runnerPanel{padding-bottom:10px}
+#runnerPanel h3,#runnerPanel h4{margin:14px 0 4px;font-size:13px;color:#5a616c}
+#runnerPanel #runnerConfirm h3{font-size:17px;color:#202124}
+.runnerHead{font-size:13px;color:#626770;margin-top:-8px}
+.runnerHead button{color:#3b4962}
+.runnerRow{border-bottom:1px solid #ededf0;padding:9px 0}
+.runnerName{min-width:0;flex:1}
+.runnerName b{font-size:14px;font-weight:600}
+.runnerName small:not(.runnerDefault){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#666c76}
+.runnerDefault{margin-left:8px;font-size:11px;background:#eeefff;color:#4545b8;padding:2px 7px;border-radius:7px}
+#reconnect{margin-top:10px}
+.runnerFeedback:not(:empty){padding:9px 12px;font-size:13px;background:#eef2fa;border-radius:10px;overflow-wrap:anywhere}
+#runnerPanel .apiGuide{margin-top:14px}
+#runnerConfirm p{font-size:13px;line-height:1.8;color:#4d5360;margin:10px 0 16px}
+.runnerImpact{padding:10px 14px;background:#f7f7f8;border-radius:12px;font-size:13px}
+.runnerImpact>div{padding:5px 0}
+.runnerButtons{justify-content:flex-end;border-top:1px solid #eee;margin-top:16px;padding:15px 0 6px}
+.runnerButtons .danger{color:#b7372f;border-color:#eccac5}
+#apiTabs{gap:16px;flex-wrap:wrap}
+#apiTabs button{font-size:13px}
+
+#runnerConfirm label[for="cliPath"]{display:block;line-height:20px;margin:0 0 10px}
+#cliPath{font-size:13px;min-width:0;flex:1}
+#runnerConfirm .runnerButtons .flat{margin-right:auto}
+#projectList{max-height:150px;overflow:auto;background:#f7f7f8;padding:7px 12px;border-radius:10px}
+#projectList label{display:flex;align-items:center;gap:8px;font-weight:400;font-size:13px;overflow-wrap:anywhere;margin:5px 0}
+#projectList input{flex:none;width:auto}
+#scope .selectProvider{margin:8px 0}
+#scope .scopeHead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0}
+#scope .scopeHead button{font-size:12px}

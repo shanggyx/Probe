@@ -75,9 +75,25 @@ async function main(){
     await click('start')
     await p.waitForSelector('#toast:not([hidden])')
     check('验证提示说明缺少内容',await p.innerText('#toast'),'请描述问题')
+    for(const collapsed of [false,true,false]){
+      if(collapsed===await p.isVisible('aside'))await p.keyboard.press('Control+b')
+      const free=await p.locator('#toast').evaluate(el=>{
+        const r=el.getBoundingClientRect(),s=document.querySelector('main').getBoundingClientRect()
+        return r.width>0&&r.height>0&&r.bottom<=innerHeight+1&&r.left>=0&&
+          (r.right<=s.left+1||r.top>=s.bottom-1)&&getComputedStyle(el).pointerEvents==='none'
+      })
+      check('提示不覆盖工作区，侧栏'+(collapsed?'收起':'展开'),free,true)
+    }
     await p.fill('#request','先复查表单的显示状态')
     check('改写草稿撤销过时提示',await p.isVisible('#toast'),false)
     check('过时提示不会被无障碍设备重复朗读',await p.textContent('#toast'),'')
+    await p.fill('#request','')
+    await click('mode','suite')
+    await p.fill('#request','页面卡住，点一下会发两次')
+    await p.click('#match [data-id=audit]')
+    check('切换只读排查保留描述',await p.inputValue('#request'),'页面卡住，点一下会发两次')
+    check('切换后项目提示同步',await p.innerText('#match'),'未识别到项目名，将使用下方选中的项目。')
+    check('快捷切换没有提交',await p.isVisible('#modal'),false)
     await p.fill('#request','')
     await click('mode','suite')
     await p.selectOption('#priority','紧急')

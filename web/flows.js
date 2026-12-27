@@ -12,11 +12,13 @@ function editFlow(){
     '<div class="flowSettings"><label>执行 <input id="flowRounds" type="number" min="1" max="'+db.maxRounds+'" step="1"> 轮</label>'+
     '<label><input id="flowVary" type="checkbox">逐轮变化</label><label><input id="flowStop" type="checkbox">失败或受阻即停</label></div>'+
     '<h3>工具与顺序</h3><p class="muted">按勾选后的顺序执行。只选用你信任的测试。</p><div id="flowSteps"></div>'+
-    '<div class="flowAI"><h3>'+icon('audit')+' 让 AI 调整</h3><textarea id="flowPrompt" rows="2" maxlength="1200" aria-label="修改工作流的要求" placeholder="例如，先检查项目入口，再跑搜索回归。连续 10 轮，失败就停。"></textarea>'+
+    '<div class="flowAI"><h3>'+icon('audit')+' 让 AI 调整</h3><textarea id="flowPrompt" spellcheck="false" rows="2" maxlength="1200" aria-label="修改工作流的要求" placeholder="例如，先检查项目入口，再跑搜索回归。连续 10 轮，失败就停。"></textarea>'+
     '<div class="row">'+providerMenu('flowProvider')+btn('flowSuggest','生成预览')+'</div>'+
+    '<p id="flowConnection" class="muted"></p>'+
     '<p class="muted">按服务计费。发送要求、工具名称（可能含测试文件名）与当前设置，不附带源码或日志。</p>'+
     '<div id="flowPreview" aria-live="polite"></div></div>'+
     '<div class="actions">'+btn('close','取消')+btn('flowSave','保存并应用','','primary')+'</div>')
+  Connections.updateFlow()
   $('flowList').onchange=()=>loadFlow(list.find(f=>f.id===$('flowList').value))
   loadFlow()
 }
@@ -55,6 +57,10 @@ async function flowAction(op,el){
   }
   if(op==='flowSuggest'){
     const before=flowInput(),provider=$('flowProvider').value,request=$('flowPrompt').value
+    if(!provider)throw Error('请先选择可用执行器，或手动编排工作流')
+    const choice=RunnerRouting.select('workflow',request,db.providers)
+    if(choice.wanted&&!choice.runner)throw Error(choice.reason)
+    RunnerRouting.checkChoice(request,provider)
     const token=flowRequest={}
     flowProposal=null
     el.disabled=true

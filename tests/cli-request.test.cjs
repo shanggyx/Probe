@@ -2,7 +2,16 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
-const {request}=require('../providers.cjs')
+const {request,clientFailure}=require('../providers.cjs')
+
+test('客户端失败分类不回显诊断内容，并保留更具体的登录、信任和额度原因',()=>{
+  const marker='private-example-client-detail'
+  for(const [diagnostic,want] of [['Connection unavailable',/网络或服务/],['ECONNRESET',/网络或服务/],['deadline exceeded',/网络或服务/],['401 network sign in',/登录/],['429 unavailable',/额度/],['not trusted',/隔离目录/],['invalid flag',/参数/]]){
+    const hint=clientFailure(diagnostic+' '+marker)
+    assert.match(hint,want)
+    assert(!hint.includes(marker))
+  }
+})
 
 // Inspect the fully resolved launch contract and interrupt it before any client
 // starts. No model response or network access is needed for these checks.

@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id)
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const paths={
+ tune:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
  home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  issue:'M12 7v6m0 4h.01 M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
  history:'M3 4v6h6 M3 10a9 9 0 1 1 1 7 M12 7v5l3 2',
@@ -31,12 +32,14 @@ const priorities=['紧急','一般','低优先'],frequencies=['待确认','必�
 let provider='codex',automaticTags={}
 const repeatByMode={suite:1,audit:1}
 const selectedProvider=()=>db.providers.find(p=>p.id===provider)
-const infoOptions=()=>db.providers.map(p=>opt(p.id,p.label+(p.ready?'':p.id.endsWith('-api')?' · 待配置':' · 未检测到'),provider)).join('')
+const infoOptions=()=>(provider?'':'<option value="" disabled selected>'+(db.providers.length?'选择执行器':'无已启用执行器')+'</option>')+db.providers.map(p=>opt(p.id,p.label+(p.ready?'':p.id.endsWith('-api')?' · 待配置':' · 未检测到'),provider)).join('')
 function availability(info){
-  if(!info.ready)return info.id.endsWith('-api')?'未配置。填写会话密钥或配置 '+info.env:'未检测到客户端，请检查安装或 '+info.env
+  if(!info)return '请选择执行器，或打开执行器管理重新接入。'
+  if(info.id.endsWith('-api'))return Connections.summary(info)
+  if(!info.ready&&info.custom)return '自定义路径不可用，请在执行器管理中修改路径或恢复自动检测。'
+  if(!info.ready)return '未检测到客户端，请检查安装或 '+info.env
   const last=db.runs.find(r=>r.provider===info.id&&r.status==='done')?.items.filter(c=>c.kind==='agent'&&c.status!=='skipped').at(-1)
-  const status=last?.status==='blocked'?'上次调用受阻，请查看运行历史':last?'已有运行记录':info.id.endsWith('-api')?'密钥已配置，尚未验证':'已检测到，尚未验证登录'
-  return status+(info.id.endsWith('-api')?' · '+info.model:'')
+  return last?.status==='blocked'?'上次调用受阻，请查看运行历史':last?'已有运行记录':'已检测到，尚未验证登录'
 }
 const providerMenu=id=>'<select id="'+id+'" aria-label="执行器">'+infoOptions()+'</select>'
 let db,project,mode='suite',view='home',rounds=1,vary=false,selected=[],candidates=[],matches=[],current,index=0,following=true,issue,filter={},toastTimer,posting=false
@@ -66,7 +69,7 @@ async function api(route,values={}){
   if(data?.error)throw Error(data.error)
   return data
 }
-function dialog(title,html){
+function dialog(title,html,toolbar=''){
   dismissNotice()
   const box=$('modal')
   if(box.classList.contains('shot-open')){
@@ -74,7 +77,7 @@ function dialog(title,html){
     box.classList.remove('shot-open')
   }
   $('modal').scrollTop=0
-  $('modal').innerHTML='<div class="spread"><h2>'+esc(title)+'</h2>'+btn('close',icon('close'),'','flat','aria-label="关闭"')+'</div>'+html+'<p class="error" id="dialogError" role="alert"></p>'
+  $('modal').innerHTML='<div class="spread"><h2>'+esc(title)+'</h2>'+toolbar+btn('close',icon('close'),'','flat','aria-label="关闭"'+(toolbar?' autofocus':''))+'</div>'+html+'<p class="error" id="dialogError" role="alert"></p>'
   if(!$('modal').open)$('modal').showModal()
 }
 async function refresh(){
@@ -86,6 +89,7 @@ async function refresh(){
   $('health').textContent='本地工作区'
 }
 function draw(){
+  DesktopShell.track()
   ShotPreview.bind(project)
   $('workspace').hidden=view!=='home'
   $('other').innerHTML=''
@@ -93,7 +97,7 @@ function draw(){
   const n=db.issues.filter(i=>i.state!=='已关闭').length
   $('nav').innerHTML=Object.keys(nav).map(k=>btn('nav',icon(k)+nav[k]+(k==='issue'&&n?'<i>'+n+'</i>':''),k,view===k?'active':'')).join('')
   $('projects').innerHTML=db.projects.map(p=>btn('pick',badge(p.id)+'<span class="ellip">'+esc(p.name)+'</span>',p.id,project.id===p.id?'active':'','title="'+esc(p.folder||p.url)+'"')).join('')
-  $('tools').innerHTML=(db.active?btn('run',db.pendingReview?'等待修复选择':'查看运行中任务',db.active,'link'):providerMenu('provider'))+btn('add',icon('add')+'接入项目')
+  $('tools').innerHTML=(db.active?btn('run',db.pendingReview?'等待修复选择':'查看运行中任务',db.active,'link'):providerMenu('provider')+btn('connections',icon('tune')+'<span>'+(provider.endsWith('-api')?'接口设置':'执行器管理')+'</span>','','openConnections','title="执行器管理与接口设置" aria-label="执行器管理与接口设置"'))+btn('add',icon('add')+'接入项目')
   if(view==='home'&&!project){
     $('workspace').hidden=true
     $('other').innerHTML='<section class="hero welcome"><div class="wave">'+$('wave').innerHTML+'</div><h2>接入第一个项目</h2><p>选择源码目录，或添加云端健康检查地址。</p><div class="row">'+btn('add',icon('add')+'接入项目','','primary')+btn('scanRoot',icon('manage')+'扫描项目目录')+'</div></section><div class="grid"><section class="panel panelhead"><h3>'+icon('suite')+'流水线巡检</h3><p>自动识别项目测试，重复运行并统计失败次数。</p></section><section class="panel panelhead"><h3>'+icon('issue')+'问题跟踪</h3><p>记录复现情况和紧急程度，关联模型排查与修复。</p></section></div>'
@@ -130,13 +134,17 @@ function editRounds(){
   $('batchRounds').oninput=quote;$('maxRounds').oninput=quote;quote()
   $('batchRounds').select()
 }
+function applyLimit(maxRounds){
+  db.maxRounds=maxRounds
+  for(const key of ['suite','audit'])if(repeatByMode[key]>maxRounds)repeatByMode[key]=1
+  rounds=repeatByMode[mode]||1
+}
 async function saveRounds(){
   const maxRounds=RoundLimits.limit(Number($('maxRounds').value))
   const count=RoundLimits.batch(Number($('batchRounds').value),maxRounds,mode==='suite'?selected.length:1)
   if(maxRounds!==db.maxRounds){
     await api('roundLimit',{maxRounds})
-    db.maxRounds=maxRounds
-    for(const key of ['suite','audit'])if(repeatByMode[key]>maxRounds)repeatByMode[key]=1
+    applyLimit(maxRounds)
   }
   rounds=repeatByMode[mode]=count
   $('modal').close()
@@ -165,20 +173,20 @@ function scenario(){
   }
   if(['cycle','audit'].includes(mode)){
     const info=selectedProvider()
-    content='<p class="routehint">'+esc(info.label)+' · '+esc(availability(info))+'</p>'+content
+    content='<p class="routehint">'+(info?esc(info.label)+' · ':'')+esc(availability(info))+'</p>'+content
   }
-  $('scenario').innerHTML='<div class="panelhead"><h3>'+icon('list')+title+'</h3><div class="flowTools">'+(mode==='suite'?btn('workflow','工作流','','flat'):'')+(['suite','cycle'].includes(mode)?btn('all',selected.length===p.cases.length?'清空':'全选','','flat'):'')+'</div></div><div class="panelbody">'+content+'</div>'
+  $('scenario').innerHTML='<div class="panelhead"><h3>'+icon('list')+title+'</h3><div class="flowTools">'+(['suite','cycle'].includes(mode)?btn('generateCases','生成用例','','flat'):'')+(mode==='suite'?btn('workflow','工作流','','flat'):'')+(['suite','cycle'].includes(mode)?btn('all',selected.length===p.cases.length?'清空':'全选','','flat'):'')+'</div></div><div class="panelbody">'+content+'</div>'
 }
 function result(r){
   if(r.question)return 'waiting'
   if(r.status!=='done')return r.status
-  if(r.verification?.blocked)return 'blocked'
+  if(r.verification?.blocked||r.reviewReason&&!r.items.some(c=>c.status==='fail'))return 'blocked'
   return ['fail','blocked','changed','found'].find(s=>r.items.some(c=>c.status===s))||(r.mode==='audit'||r.mode==='cycle'?'clear':'pass')
 }
 function runRow(r){
   const s=result(r),cycle=r.mode==='cycle',checks=cycle?r.items.slice(2):r.items
   const n=checks.filter(c=>c.status==='pass').length
-  const count=r.verification?.blocked?'原测试待核对':cycle&&checks.every(c=>c.status==='skipped')?'未复测':(cycle?'复测 ':'')+n+'/'+checks.length
+  const count=r.verification?.blocked||r.reviewReason?'原测试待核对':cycle&&checks.every(c=>c.status==='skipped')?'未复测':(cycle?'复测 ':'')+n+'/'+checks.length
   return btn('run',badge(r.project)+'<div class="grow"><b class="ellip">'+esc(r.name)+'</b><small>'+date(r.created)+' · '+(r.providerLabel?esc(r.providerLabel)+' · ':'')+modes[r.mode]+' · '+count+'</small></div>'+pill(states[s],s),r.id,'listrow')
 }
 function listPage(){
@@ -216,7 +224,7 @@ function reviewCard(r){
     return '<p class="review-result">本轮选择　'+esc(reviewNames[r.review.choice]||'已结束')+line+'</p>'
   }
   const checks=r.items.filter(x=>x.kind!=='agent').map(x=>x.title)
-  const scope=r.provider==='codex'?'选 A 后，Codex 可修改本项目内的文件。':'选 A 后，仅允许修改 '+r.files[0]+'，须先复现失败。'
+  const scope=r.provider==='codex'?'选 A 后，Codex 可修改本项目内的文件。':['related','project'].includes(r.scope)?'选 A 后，须先复现失败，仅允许修改快照中已确认的源码（共 '+r.files.length+' 份文件）。':'选 A 后，仅允许修改 '+r.files[0]+'，须先复现失败。'
   return '<section id="reviewCard" data-ticket="'+esc(q.id)+'" aria-labelledby="reviewHeading">'+
     '<div class="review-header"><h3 id="reviewHeading">已发现问题，下一步怎么做？</h3><small>等待至 '+esc(new Date(q.expires).toLocaleTimeString())+'，超时只登记</small></div>'+
     '<p class="review-context">'+esc(r.providerLabel+' · '+r.model+'　'+scope)+' 测试会运行项目脚本，可能产生文件。</p>'+
@@ -240,7 +248,7 @@ async function answerReview(choice){
     reviewDrafts.delete(ticket)
     if(card.isConnected)card.querySelectorAll('button,input').forEach(el=>el.disabled=true)
   }finally{
-    posting=false;clearTimeout(pollTimer);pollTimer=setTimeout(poll,20)
+    posting=false;schedulePoll(20)
   }
 }
 function report(){
@@ -255,7 +263,7 @@ function report(){
   const c=r.items[index],busy=!!db.active,valid=sameTarget(r,get(r.project))
   const prev=$('logtext')?.scrollTop
   const proof=r.verification
-  const note=proof?.blocked?'<p class="note" id="verifyWarning" role="alert">'+esc(proof.message)+'</p>':
+  const note=r.reviewReason?'<p class="note" id="originalWarning" role="alert">'+esc(r.reviewReason)+'</p>':proof?.blocked?'<p class="note" id="verifyWarning" role="alert">'+esc(proof.message)+'</p>':
     proof?.count&&r.status==='done'&&r.items.some(item=>item.kind!=='agent'&&['pass','fail'].includes(item.status))?
     '<small id="verifyStatus">核对了 '+proof.count+' 份测试或配置文件，内容保持一致。</small>':''
   $('other').innerHTML='<div class="filters">'+btn('pick','← 返回工作台',r.project)+btn('copy','复制报告')+(r.status==='running'?btn('stop','停止运行',r.id,'danger'):valid?btn('again','重新运行',r.id):'')+(r.issue?btn('issue','关联问题',r.issue):'')+'</div><section class="panel"><div class="panelhead"><h3>'+esc(r.name)+' · '+modes[r.mode]+' '+pill(states[s],s)+'</h3><small>'+done+' / '+r.items.length+' 项 · '+date(r.created)+'</small></div><div class="summary">'+note+(valid?'':'<p class="note">项目地址已变更。此记录仅供查看，请回到工作台选择当前项目。</p>')+'<small>'+(r.providerLabel?esc(r.providerLabel+' · '+(c.reportedModel||r.model))+' · ':'')+esc(r.folder||r.url)+' · '+r.frequency+' · '+r.priority+'</small><div>'+esc(r.request)+'</div></div><progress class="progress" value="'+done+'" max="'+r.items.length+'"></progress>'+reviewCard(r)+'<div class="report"><div>'+r.items.map((i,k)=>btn('item','<span class="grow">'+(r.rounds>1?'第 '+i.round+' 轮 · ':'')+esc(i.title)+'</span>'+pill(states[i.status],i.status),k,'listrow '+(k===index?'active':''))).join('')+'</div><div class="log"><h3>'+esc(c.title)+'</h3><small>'+states[c.status]+' · 第 '+c.round+' 轮'+variantLabel(c)+' · '+((c.ms??(c.start?Date.now()-c.start:0))/1000).toFixed(2)+' s</small>'+usageText(c)+'<pre id="logtext">'+esc([c.command,c.output||'暂无输出'].filter(Boolean).join('\n\n'))+'</pre><div class="actions">'+(valid&&!busy&&c.kind!=='agent'?btn('retry','单项复测'):'')+(valid&&!busy&&get(r.project)?.local?btn('agent','交给模型排查')+btn('repair','排查并修复','','primary'):'')+'</div></div></div></section>'
@@ -266,6 +274,10 @@ function handoffText(text,limit=handoffLimit){
   if(text.length<=limit)return text
   const gap='\n…（中间已省略）…\n',head=Math.floor(limit/2),tail=limit-head-gap.length
   return text.slice(0,head).replace(/[\uD800-\uDBFF]$/,'')+gap+text.slice(-tail).replace(/^[\uDC00-\uDFFF]/,'')
+}
+function issueRequest(i){
+  const body=(i.detail||'').trim()
+  return body.split(/\r?\n/,1)[0]===i.title.trim()?body:[i.title,body].filter(Boolean).join('\n')
 }
 function ticketText(r,c){
   const header=[r.request,c.title,c.command].filter(Boolean).join('\n')
@@ -287,8 +299,9 @@ async function openIssue(id){
   const history=[...links].filter(([id])=>db.runs.some(r=>r.id===id)).map(([id,title])=>btn('run',title,id)).join('')
   dialog('问题详情','<h3 class="wrap">'+esc(i.title)+'</h3><small>'+esc(i.name)+' · '+date(i.created)+variantLabel(i)+(i.count?' · 最近失败 '+i.failed+'/'+i.count:'')+'</small>'+
     (valid?'':'<p class="note">原项目地址已更改或无法确认，已保留历史内容。请在工作台选择项目后重新登记。</p>')+
+    (i.reviewReason?'<p class="note" id="issueWarning" role="alert">'+esc(i.reviewReason)+'</p>':'')+
     '<pre>'+esc(i.detail||i.title)+'</pre><div class="row">'+select('ip',priorities,i.priority,'紧急程度')+select('ifreq',frequencies,i.frequency,'复现')+select('is',statuses,i.state,'状态')+btn('tag','保存标注')+'</div>'+
-    '<div class="actions">'+history+btn('copyIssue','复制问题')+(canRetry?btn('retryIssue','按原输入复测'):'')+(valid&&p.local?btn('iaudit','模型排查')+btn('ifix','排查并修复','','primary'):'')+'</div>')
+    '<div class="actions">'+history+btn('copyIssue','复制问题')+(canRetry?btn('retryIssue',i.reviewReason?'按当前用例复测':'按原输入复测'):'')+(valid&&p.local?btn('iaudit','模型排查')+btn('ifix','排查并修复','','primary'):'')+'</div>')
 }
 function addForm(p={},edit=false){
   dialog(edit?'编辑项目':'接入项目','<div class="form"><label>项目名称<input id="pname" value="'+esc(p.name)+'" placeholder="留空时自动识别"></label><label>本地源码目录<span class="folderPicker"><input id="folder" value="'+esc(p.folder)+'" placeholder="例如 D:\\Projects\\my-app">'+btn('browse','浏览…')+'</span></label><label>云端检查地址<input id="url" value="'+esc(p.url)+'" placeholder="https://example.com/health"></label><label>别名或会话链接（逗号分隔）<input id="aliases" value="'+esc(p.aliases?.join('，'))+'" placeholder="日报，DailyScope，codex://threads/…"></label><p class="hint">目录和网址至少填写一项。只接入可信项目，巡检会执行选中的项目测试。云端仅发送一次不带凭据的 GET 请求，填写源码目录后可交给模型。</p></div><div class="actions">'+btn('discover','扫描目录')+btn('saveProject',edit?'保存':'接入并选择',edit?p.id:'','primary')+'</div>')
@@ -308,13 +321,7 @@ function recommendedRoute(){
   const advice=LocalRouting.decide(request)
   const localOnly=!project.local
   if(localOnly&&['audit','cycle'].includes(advice.label))return {...advice,label:'',source:'cloud'}
-  // Prefer a workspace-capable runner for a project-wide request. A file
-  // request can be handled by other engines. They always need a file picker.
-  const file=/单文件|这[个份]文件|\.(?:[cm]?[jt]sx?|py|go|rs|java|css|html|cpp|cs|rb|php)\b|single.file/i.test(request)
-  const options=advice.label==='workflow'?['gemini','deepseek-api','gpt-api','gemini-api','cursor','agy','codex']:
-    file?['cursor','gemini','deepseek-api','gpt-api','gemini-api','agy','codex']:['codex']
-  const runner=['audit','cycle','workflow'].includes(advice.label)&&options.map(id=>db.providers.find(p=>p.id===id&&p.ready)).find(Boolean)
-  return {...advice,runner}
+  return {...advice,...RunnerRouting.select(advice.label,request,db.providers)}
 }
 function routeHint(){
   const node=$('routeHint'),hint=recommendedRoute()
@@ -332,7 +339,8 @@ function routeHint(){
   const label=(hint.source==='svm'?'本机 SVM':'本机规则')+' · '+(different?'建议':'已选')+name
   node.innerHTML='<span>'+esc(label)+'</span>'+
     (hint.runner?'<span>'+esc((manual?'可用 ':'当前 ')+hint.runner.label)+'</span>':'')+
-    (next?btn('routeChoice',hint.label==='workflow'?'编辑方案':different?'采用建议':'切换执行器',hint.label,'tiny'):'')
+    (hint.reason?'<span>'+esc(hint.reason)+'</span>':'')+
+    (next&&!(hint.wanted&&!hint.runner)?btn('routeChoice',hint.label==='workflow'?'编辑方案':different?'采用建议':'切换执行器',hint.label,'tiny'):'')
   node.title='仅切换选项，不会提交。实际执行仍需核对项目与权限。'
 }
 function identify(){
@@ -343,33 +351,94 @@ function identify(){
     $('match').innerHTML='已定位到 '+esc(project.name)+(mode==='suite'?' · 巡检只执行下方场景。'+btn('mode','按描述交给模型','audit','tiny'):'')
   }else if(matches.length){
     $('match').innerHTML=(matches.length>1?'请确认目标项目 ':'发现未接入的项目 ')+matches.map(p=>p.id?btn('resolve',esc(p.name),p.id,'tiny'):btn('choose',esc(p.name),candidates.indexOf(p),'tiny')).join(' ')
-  }else $('match').textContent=text?(mode==='suite'?'未匹配到项目。请选择目标项目或清空输入后巡检。':'未识别到项目名，将使用下方选中的项目。'):''
+  }else if(text&&mode==='suite'){
+    $('match').innerHTML='可按描述生成用例，也可清空输入巡检已选场景，或'+btn('mode','按描述排查','audit','tiny')
+  }else $('match').textContent=text?'未识别到项目名，将使用下方选中的项目。':''
   routeHint()
 }
 let pending
 function confirmJob(p,data){
   if(db.active)throw Error('请先等待当前任务完成')
   if(!p||!p.local)throw Error('请先在项目管理中关联本地源码')
-  if(data.provider&&db.providers.some(x=>x.id===data.provider)){provider=data.provider;if($('provider'))$('provider').value=provider}
+  if(data.provider&&!db.providers.some(x=>x.id===data.provider))throw Error('原执行器已停用或移除。请重新接入，或在工作台重新选择任务范围。')
+  if(data.provider){provider=data.provider;RunnerManager.refreshSelection()}
+  const requested=RunnerRouting.select(data.mode,data.request,db.providers)
+  const excluded=requested.excluded?.includes(provider)
+  if((excluded||requested.wanted)&&!requested.runner)throw Error(requested.reason)
+  if((!selectedProvider()||requested.wanted||excluded)&&requested.runner){
+    provider=requested.runner.id
+    RunnerManager.refreshSelection()
+  }
+  if(!selectedProvider())throw Error('请先在右上角选择可用的执行器或重新接入')
   const cycle=data.mode==='cycle',fix=cycle||data.mode==='repair'
-  pending={p,data}
+  const scope=data.scope||(data.files?.length?'file':'related')
+  pending={p,data,scope,scan:0,single:requested.kind==='file',file:scope==='file'?data.files?.[0]:'',selections:{[scope]:data.files}}
   const description=cycle?'先只读排查。默认在写入前询问，最多启动两个模型任务。':fix?'本轮允许写入修复。修复后会运行勾选的回归检查。':'将发起 '+data.rounds+' 次只读排查。'
   const checks=fix?'<details '+(cycle?'open':'')+'><summary>修复后复测</summary>'+p.cases.map(c=>'<label class="check"><input name="after" type="checkbox" value="'+esc(c.key)+'" '+(data.keys.includes(c.key)?'checked':'')+'>'+esc(c.title)+'</label>').join('')+'</details>':''
   dialog(cycle?'确认排查与修复范围':fix?'确认交给模型修复':'确认交给模型排查',
-    '<p><b>'+esc(p.name)+'</b> · '+data.priority+' · '+data.frequency+'</p><p class="muted wrap">'+esc(p.folder)+'</p><div class="note">'+description+' 要求和相关源码可能发送给模型，并消耗当前账户额度。'+(fix?'勾选的脚本在本机运行。测试依据变更时暂停复测，已写入的代码会保留。':'')+'</div>'+
-    '<div class="selectProvider"><label for="jobProvider">执行器</label>'+providerMenu('jobProvider')+'</div><div id="scope"></div><textarea id="task" rows="5" aria-label="交给模型的要求" maxlength="6000">'+esc(data.request)+'</textarea>'+(cycle?'<label class="check review-pref"><input id="autoRepair" type="checkbox">本轮提前授权写入，发现问题后直接修复并复测</label>':'')+checks+
-    '<div class="actions">'+btn('close','取消')+btn('confirm',cycle?'开始排查，修复前询问':fix?'确认写入并修复':'确认只读排查','','primary')+'</div>')
+    '<div class="jobBody"><p><b>'+esc(p.name)+'</b> · '+data.priority+' · '+data.frequency+'</p><p class="muted wrap">'+esc(p.folder)+'</p><div class="note">'+description+' 要求和相关源码可能发送给模型，并消耗当前账户额度。'+(fix?'勾选的脚本在本机运行。测试依据变更时暂停复测，已写入的代码会保留。':'')+'</div>'+
+    '<label class="taskLabel" for="task">问题描述</label><textarea id="task" spellcheck="false" rows="3" placeholder="说说哪里不对，例如打开两个文件时只识别了一个" maxlength="6000">'+esc(data.request)+'</textarea><div id="scope"></div>'+(cycle?'<label class="check review-pref"><input id="autoRepair" type="checkbox">本轮提前授权写入，发现问题后直接修复并复测</label>':'')+checks+
+    '</div><div class="actions">'+btn('close','取消')+btn('confirm',cycle?'开始排查，修复前询问':fix?'确认写入并修复':'确认只读排查','','primary')+'</div>',
+    '<div class="selectProvider"><label for="jobProvider">执行器</label>'+providerMenu('jobProvider')+'</div>')
+  const footer=$('modal').querySelector('.actions')
+  footer.classList.add('jobFooter')
+  footer.prepend($('dialogError'))
   updateScope()
 }
+let scopeTimer
+function shares(){
+  return [...$('projectList').querySelectorAll('input:checked')].map(el=>el.value)
+}
+function revokeRepair(){
+  if($('autoRepair')?.checked)$('autoRepair').click()
+}
+async function projectList(){
+  const list=$('projectList'),confirm=document.querySelector('[data-do=confirm]')
+  const info=selectedProvider(),{p,selections,single}=pending
+  const scope=$('jobScope').value,related=scope==='related',previous=selections[scope]
+  const ticket=++pending.scan
+  const add=$('scope').querySelector('[data-do=includeFile]')
+  confirm.disabled=add.disabled=true
+  list.onchange=null
+  list.textContent='正在本机查找相关源码…'
+  try{
+    const {files,limited,fallback}=previous&&related?{files:[...previous]}:
+      await api('projectPreview',{project:p.id,folder:p.folder,request:$('task').value,related,single})
+    if(!list.isConnected||pending.scan!==ticket)return
+    if(previous)for(const name of previous)if(!files.includes(name))files.push(name)
+    list.innerHTML=files.map(f=>'<label><input type="checkbox" name="share" value="'+esc(f)+'" '+(!previous||previous.includes(f)?'checked':'')+'>'+esc(f)+'</label>').join('')
+    function summary(){
+      const count=shares().length,max=related?4:48
+      $('sourceCount').textContent=count>max?'最多勾选 '+max+' 份':'将发送 '+count+' 份源码'
+      confirm.disabled=!info.ready||!count||count>max
+    }
+    list.onchange=()=>{
+      selections[scope]=shares()
+      summary()
+      revokeRepair()
+    }
+    add.disabled=false
+    summary()
+    if(!files.length)list.textContent='未找到匹配源码。试试补充操作、页面名称或报错，也可以手动添加。'
+    $('scopeLimit').textContent=(fallback&&files.length?'线索较少，暂列出项目入口或候选文件。':'')+(limited?'部分文件因范围或大小限制未纳入。':'')
+  }catch(e){if(list.isConnected&&pending.scan===ticket)list.textContent=e.message}
+}
 function updateScope(){
+  clearTimeout(scopeTimer)
   const info=selectedProvider(),fix=pending.data.mode!=='audit',file=info.id!=='codex'
   const cloud=info.id.endsWith('-api')
-  const config=cloud?'<details class="session" '+(info.ready&&!info.temporary?'':'open')+'><summary>本次会话的 API 设置</summary><p class="muted">只存到退出 Probe。也可使用环境变量 '+esc(info.env)+'。</p><label>模型名称<input id="apiModel" value="'+esc(info.model)+'" spellcheck="false"></label><label>API 密钥<input type="password" id="apiSecret" autocomplete="off" spellcheck="false"></label>'+btn('config','本次使用')+(info.temporary?btn('forget','清除此密钥'):'')+'</details>':''
+  const scope=pending.scope==='file'?'file':pending.scope==='project'&&!cloud?'project':'related'
+  const multi=file&&scope!=='file',related=scope==='related'
+  const selector=file?'<div class="selectProvider"><label for="jobScope">源码范围</label><select id="jobScope">'+opt('related','按描述自动定位',scope)+(cloud?'':opt('project','项目快照 · 多文件',scope))+opt('file','手动指定单文件',scope)+'</select></div>':''
+  const config=cloud?'<details class="session" '+(info.ready&&!info.temporary?'':'open')+'><summary>本次会话的 API 设置</summary><p class="muted">仅覆盖当前会话，地址和推理强度沿用「接口设置」。清除会话密钥会恢复已保存的配置。</p><label>模型名称<input id="apiModel" value="'+esc(info.model)+'" spellcheck="false"></label><label>API 密钥<input type="password" id="apiSecret" autocomplete="off" spellcheck="false"></label>'+btn('config','本次使用')+(info.temporary?btn('forget','清除此密钥'):'')+'</details>':''
   const help=availability(info)
-  $('scope').innerHTML='<p class="routehint">'+esc(help)+'</p>'+config+(file?
-    '<label for="sourcePath">发给模型的源码文件 · UTF-8，最多 64 KiB</label><div class="folderPicker"><input id="sourcePath" placeholder="项目相对路径，例如 src/main.js" value="'+esc(pending.data.files?.[0]||'')+'">'+btn('pickSource','选择文件')+'</div><p class="muted">'+(fix?'模型只接收此文件、要求及关联日志。修复前先执行本地测试，仅当复现失败才允许精确修改此文件。':'只发送此文件、要求和随附的日志。')+'</p>':
+  $('scope').innerHTML='<p class="routehint">'+esc(help)+'</p>'+config+selector+(multi?
+    '<p class="muted">'+(related?'无需选文件，Probe 会按描述在本机筛选。只发送勾选的源码、要求和相关日志，最多 4 份、合计 64 KiB。':'只发送勾选的源码、要求和相关日志。最多 48 份、合计 192 KiB。')+(fix?'仅在本地复现后修改，测试文件只读。':'')+'</p>'+
+    '<div class="scopeHead"><b id="sourceCount"></b>'+btn('includeFile','添加源码','','flat')+btn('refreshList','重新筛选','','flat')+'</div><div id="projectList"></div><p class="muted" id="scopeLimit"></p>':file?
+    '<label for="sourcePath">指定源码文件 · UTF-8，最多 64 KiB</label><div class="folderPicker"><input id="sourcePath" placeholder="项目相对路径，例如 src/main.js" value="'+esc(pending.file||'')+'">'+btn('pickSource','选择文件')+'</div><p class="muted">'+(fix?'模型只接收此文件、要求及关联日志。修复前先执行本地测试，仅当复现失败才允许精确修改此文件。':'只发送此文件、要求和随附的日志。')+'</p>':
     '<p class="muted">'+(fix?'Codex 修复时可写入整个项目工作区。':'Codex 可只读访问当前项目。')+'</p>')
   document.querySelector('[data-do=confirm]').disabled=!info.ready
+  if(multi)projectList()
 }
 async function submit(p,data){
   if(posting)return
@@ -378,8 +447,7 @@ async function submit(p,data){
     const result=await api('start',{...data,project:p.id,folder:p.folder,url:p.url})
     dismissNotice()
     $('modal').close();await refresh();await openRun(result.id)
-    clearTimeout(pollTimer);pollTimer=setTimeout(poll,300)
-  }finally{posting=false}
+  }finally{posting=false;schedulePoll(300)}
 }
 async function start(){
   if(matches.length>1||matches.some(m=>!m.id))throw Error('请先在输入框下方确认项目')
@@ -412,7 +480,7 @@ function handoff(source,fix){
   const i=source?issue:null,r=current,c=!i?r.items[index]:null
   const p=get(i?.project||r.project)
   if(!sameTarget(i||r,p))throw Error('项目地址已变更，请重新选择')
-  const request=i?handoffText(i.title+'\n'+i.detail):ticketText(r,c)
+  const request=i?handoffText(issueRequest(i)):ticketText(r,c)
   const key=i?i.key:c.key
   const keys=p.cases.some(k=>k.key===key)?[key]:p.cases.filter(k=>k.kind!=='http'&&k.kind!=='npm').map(k=>k.key)
   confirmJob(p,{mode:fix?'repair':'audit',request,rounds:1,keys,priority:(i||r).priority,frequency:(i||r).frequency,issue:i?.id||r?.issue,variant:(i||c).variant,sourceRun:i?undefined:r.id})
@@ -423,6 +491,10 @@ async function copy(text){
   else notice('已复制到剪贴板')
 }
 async function handle(op,id){
+  if(op==='generateCases')return editCases()
+  if(op==='runners')return Connections.open(true)
+  if(op==='connections')return Connections.open(!$('modal').open&&!provider.endsWith('-api'))
+  if(op==='preferences'||op==='changelog')return DesktopShell.action(op)
   if(op==='decide')return answerReview(id)
   if(op==='nav'){if(['home','manage'].includes(id))await refresh();view=id;filter={};draw()}
   if(op==='pick'||op==='resolve'){await refresh();choose(id)}
@@ -435,7 +507,7 @@ async function handle(op,id){
     dismissNotice()
     if(hint.runner)provider=hint.runner.id
     mode=id==='workflow'?'suite':id
-    rounds=repeatByMode[mode]||1;view='home';draw();routeHint()
+    rounds=repeatByMode[mode]||1;view='home';draw();identify()
     if(id==='workflow'){editFlow();$('flowPrompt').value=body().slice(0,1200)}
     else $('request').focus()
     return
@@ -473,31 +545,59 @@ async function handle(op,id){
   }
   if(['agent','repair','iaudit','ifix'].includes(op))handoff(op.startsWith('i'),['repair','ifix'].includes(op))
   if(op==='config'||op==='forget'){
-    const id=provider,path=$('sourcePath').value
+    const id=provider
+    if($('sourcePath'))pending.file=$('sourcePath').value
     const info=await api('configure',{id,model:$('apiModel').value,key:op==='forget'?null:$('apiSecret').value})
+    if($('autoRepair')){$('autoRepair').checked=false;$('autoRepair').dispatchEvent(new Event('input',{bubbles:true}))}
+    Connections.invalidate(id)
     db.providers=db.providers.map(x=>x.id===id?info:x)
     if($('provider'))$('provider').innerHTML=infoOptions()
     $('jobProvider').innerHTML=infoOptions()
     updateScope()
-    $('sourcePath').value=path
-    if(info.temporary)$('sourcePath').focus()
+    if(info.temporary)$('task').focus()
     $('dialogError').textContent=''
     if(view==='home'&&project)scenario()
   }
+  if(op==='refreshList'){
+    if($('autoRepair')?.checked)$('autoRepair').click()
+    delete pending.selections[$('jobScope').value]
+    clearTimeout(scopeTimer)
+    projectList()
+    return
+  }
+  if(op==='includeFile'){
+    const list=$('projectList')
+    const chosen=await api('pickSource',{project:pending.p.id,multi:true})
+    if(!chosen||!list.isConnected||!$('modal').open)return
+    let item=[...list.querySelectorAll('input')].find(t=>t.value===chosen)
+    if(!item){
+      if(!list.childElementCount)list.replaceChildren()
+      list.insertAdjacentHTML('beforeend','<label><input type="checkbox" name="share" value="'+esc(chosen)+'">'+esc(chosen)+'</label>')
+      item=list.lastElementChild.querySelector('input')
+    }
+    item.checked=true
+    item.scrollIntoView({block:'nearest'})
+    list.dispatchEvent(new Event('change'))
+    $('scopeLimit').textContent='已添加指定源码，请核对勾选范围。'
+    return
+  }
   if(op==='pickSource'){
     const chosen=await api('pickSource',{project:pending.p.id})
-    if(chosen&&$('sourcePath'))$('sourcePath').value=chosen
+    if(chosen&&$('sourcePath')){$('sourcePath').value=chosen;revokeRepair();$('dialogError').textContent=''}
   }
   if(op==='confirm'){
     const {p,data}=pending
     if(provider!==$('jobProvider').value)throw Error('执行器已改变，请重新确认。')
+    RunnerRouting.checkChoice($('task').value,provider)
     const keys=Array.from(document.querySelectorAll('input[name=after]:checked'),el=>el.value)
     if($('apiSecret')?.value)throw Error('请先点击「本次使用」或清空未应用的密钥。')
     if($('apiModel')&&$('apiModel').value.trim()!==selectedProvider().model)throw Error('模型名称尚未应用。请填写密钥并点击「本次使用」，或还原模型名称。')
     if(data.mode==='cycle'&&!keys.length)throw Error('请至少选择一项回归测试。')
-    const files=provider==='codex'?[]:[$('sourcePath').value.trim()]
-    if(files.length&&!files[0])throw Error('请先选择源码文件。')
-    await submit(p,{...data,provider,files,request:$('task').value,keys,authorizeRepair:data.mode==='cycle'&&$('autoRepair').checked,confirm:p.id})
+    const scope=provider==='codex'?'workspace':$('jobScope')?.value||'file'
+    const files=scope==='workspace'?[]:scope!=='file'?shares():[$('sourcePath').value.trim()]
+    if(['project','related'].includes(scope)&&!files.length)throw Error('请先勾选项目源码')
+    if(files.length&&!files[0])throw Error('请指定文件，或将源码范围改为「按描述自动定位」。')
+    await submit(p,{...data,provider,files,scope,request:$('task').value,keys,authorizeRepair:data.mode==='cycle'&&$('autoRepair').checked,confirm:p.id})
   }
   if(op==='retryIssue'){
     const p=get(issue.project)
@@ -507,7 +607,7 @@ async function handle(op,id){
   if(op==='again'||op==='retry'){
     const r=current,p=get(r.project),c=r.items[index]
     if(r.folder!==p.folder||r.url!==p.url)throw Error('项目地址已变更，请在工作台重新选择')
-    const data={mode:r.mode,provider:r.provider,files:r.files,sourceRun:r.id,issue:r.issue,variant:r.rounds===1?Math.max(...r.items.map(x=>x.variant||1)):undefined,keys:[...new Set(r.items.filter(x=>x.kind!=='agent').map(x=>x.key))],rounds:r.rounds,vary:r.vary,stopOnFailure:r.stopOnFailure,request:r.request,priority:r.priority,frequency:r.frequency}
+    const data={mode:r.mode,provider:r.provider,scope:r.scope,files:r.files,sourceRun:r.id,issue:r.issue,variant:r.rounds===1?Math.max(...r.items.map(x=>x.variant||1)):undefined,keys:[...new Set(r.items.filter(x=>x.kind!=='agent').map(x=>x.key))],rounds:r.rounds,vary:r.vary,stopOnFailure:r.stopOnFailure,request:r.request,priority:r.priority,frequency:r.frequency}
     if(op==='retry')Object.assign(data,{mode:'suite',rounds:1,keys:[c.key],variant:c.variant,vary:false,frequency:'待确认'})
     if(data.mode==='suite')await submit(p,data)
     else confirmJob(p,data)
@@ -523,12 +623,24 @@ document.addEventListener('click',e=>{
 })
 document.addEventListener('change',e=>{
   const t=e.target
-  if(t.id==='provider'){provider=t.value;if(view==='home'&&project){scenario();routeHint()}}
-  if(t.id==='jobProvider'){
-    if($('sourcePath'))pending.data.files=[$('sourcePath').value]
+  if(t.id==='flowProvider')Connections.updateFlow()
+  if(t.id==='provider'){
     provider=t.value
-    if($('provider'))$('provider').value=provider
+    RunnerManager.refreshSelection()
+  }
+  if(t.id==='jobScope'||t.id==='jobProvider'){
+    if($('jobScope'))pending.scope=$('jobScope').value
+    if($('sourcePath'))pending.file=$('sourcePath').value
+    if(t.id==='jobProvider')provider=t.value
+    RunnerManager.refreshSelection()
+    if($('autoRepair')){$('autoRepair').checked=false;$('autoRepair').dispatchEvent(new Event('input',{bubbles:true}))}
     updateScope()
+    if(t.id==='jobProvider'){
+      // The chooser stays visible while the list scrolls. Show the new scope after a switch.
+      const body=$('modal').querySelector('.jobBody'),area=$('scope')
+      const edges=body.getBoundingClientRect(),top=area.getBoundingClientRect().top
+      if(top<edges.top||top>edges.bottom-70)body.scrollTop+=top-edges.top-12
+    }
     $('dialogError').textContent=''
     if(view==='home'&&project){scenario();routeHint()}
   }
@@ -549,6 +661,24 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
   const t=e.target
   if(t.id==='autoRepair')document.querySelector('[data-do=confirm]').textContent=t.checked?'确认排查并授权写入':'开始排查，修复前询问'
+  if(t.id==='task'||t.id==='sourcePath'){
+    revokeRepair()
+    $('dialogError').textContent=''
+    if(t.id==='task'&&$('jobScope')?.value==='related'){
+      if(pending.selections.related){
+        $('scopeLimit').textContent='已保留你的选择。需要按新描述匹配时，点击「重新筛选」。'
+      }else{
+        const list=$('projectList')
+        pending.single=RunnerRouting.select(pending.data.mode,t.value,db.providers).kind==='file'
+        pending.scan++
+        list.textContent='正在更新推荐…'
+        document.querySelector('[data-do=confirm]').disabled=true
+        $('scope').querySelector('[data-do=includeFile]').disabled=true
+        clearTimeout(scopeTimer)
+        scopeTimer=setTimeout(()=>{if(list.isConnected&&$('modal').open)projectList()},400)
+      }
+    }
+  }
   if(t.id==='reviewNote')reviewDrafts.set($('reviewCard').dataset.ticket,t.value)
   if(t.id==='request'){
     dismissNotice()
@@ -573,11 +703,25 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();if(!e.repeat)answerReview('custom').catch(err=>notice(err.message))
   }
 })
-let pollTimer
+let pollTimer,polling=false,pollPending=false
+// A completion event can arrive while start/review is awaiting IPC. Keep one
+// wake-up and never let an older response replace it with the idle timer.
+function watchedRun(){
+  return db?.active||(view==='report'&&current?.status==='running'?current.id:null)
+}
+function schedulePoll(delay){
+  if(posting||polling){pollPending=true;return}
+  clearTimeout(pollTimer)
+  pollTimer=setTimeout(poll,pollPending?20:delay)
+  pollPending=false
+}
 async function poll(){
+  if(posting||polling){pollPending=true;return}
+  polling=true
   try{
-    if(db?.active){
-      if(view==='report'&&current.id===db.active){
+    const active=watchedRun()
+    if(active){
+      if(view==='report'&&current.id===active){
         const id=current.id,res=await api('run',{id})
         if(view==='report'&&id===current.id){
           // Polling must not replace the input, focus, selection or expanded evidence.
@@ -595,7 +739,10 @@ async function poll(){
     }
     $('health').textContent='本地工作区'
   }catch{$('health').textContent='连接中断，请重启'}
-  clearTimeout(pollTimer);pollTimer=setTimeout(poll,db?.active?700:8000)
+  finally{
+    polling=false
+    schedulePoll(watchedRun()?700:8000)
+  }
 }
 $('wave').innerHTML='<svg viewBox="0 0 580 180" preserveAspectRatio="none">'+Array.from({length:34},(_,i)=>'<path d="M0 '+(125+i)+' C155 '+(160-i*1.8)+' 184 '+(15+i*4)+' 322 '+(75+i*1.5)+' S474 '+(-34+i*3)+' 625 '+(4+i*1.4)+'" fill="none" stroke="#696be8" stroke-width="1.1" opacity="'+(0.05+i/130)+'"/>').join('')+'</svg>'
 // Keep the exit prompt independent of refreshes and any open edit/approval form.
@@ -644,11 +791,12 @@ async function init(){
     if($('apiSecret'))$('apiSecret').value=''
     pending=null
   })
-  await refresh();draw();poll()
+  await refresh()
+  provider=db.defaultProvider
+  DesktopShell.init()
+  draw();poll()
   window.probe.onUpdated(()=>{
-    if(!db.active||posting)return
-    clearTimeout(pollTimer)
-    pollTimer=setTimeout(poll,20)
+    if(posting||watchedRun())schedulePoll(20)
   })
   candidates=await api('discover')
   if(body())identify()

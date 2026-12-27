@@ -96,6 +96,23 @@ dialog #scope .muted{margin:6px 0}
 #scope input{min-width:0}
 
 dialog .actions{box-shadow:0 -8px 12px white}
+dialog .taskLabel,dialog #scope label[for=sourcePath]{display:block;margin:12px 0 8px}
+dialog #task{width:100%;margin:0 0 14px;min-height:76px;line-height:1.55;resize:vertical}
+/* Keep every part of a long confirmation usable, including at high display scaling. */
+#modal[open]:has(>.jobBody){display:flex;flex-direction:column;overflow:hidden;scroll-padding:0;padding:0}
+#modal:has(>.jobBody)>.spread{position:static;flex:none;flex-wrap:wrap;gap:10px;margin:0;padding:14px 20px 14px 24px;border-bottom:1px solid var(--line)}
+#modal:has(>.jobBody) h2{margin-right:auto}
+#modal .spread .selectProvider{gap:8px;min-width:0}
+#modal .spread .selectProvider label{font-weight:400;color:#555b65}
+#modal #jobProvider{min-width:0;max-width:min(210px,36vw);padding:7px 9px;background:#f5f5f6;border-radius:9px;font-size:13px}
+#modal>.jobBody{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:12px;padding:16px 24px;overflow-wrap:anywhere}
+#modal>.jobFooter{flex:none;position:static;margin:0;padding:12px 24px 14px;box-shadow:none}
+dialog .jobFooter #dialogError{display:none}
+dialog .jobFooter #dialogError:not(:empty){display:block;position:static;flex:1 1 200px;min-width:0;max-height:75px;overflow:auto;pointer-events:auto;margin:0 auto 0 0;border-radius:8px;font-size:13px}
+#scope .scopeHead b{margin-right:auto;font-weight:500;font-size:13px}
+#scope .scopeHead button{padding:6px}
+#scope #projectList{max-height:144px;line-height:1.5;font-size:13px}
+#scope #scopeLimit:empty{display:none}
 
 .flowTools,.flowStep,.flowStep label,.flowSettings,.flowAI h3{display:flex;align-items:center;gap:8px}
 .flowTools{margin-left:auto;gap:0}.flowTools button{padding:5px 8px}
@@ -117,3 +134,24 @@ dialog .flowLine label{gap:5px}
 .flowStep button{padding:5px 9px}.flowStep small{font-size:11px}
 .flowAI{margin:20px 0 0}.flowAI h3 svg{width:18px}.flowAI textarea{border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;font-size:14px}
 #flowPreview{scroll-margin-bottom:85px}#flowPreview li{margin-bottom:4px}
+#scenario .panelhead{flex-wrap:wrap;row-gap:6px}
+#scenario .flowTools{flex-wrap:wrap}
+#caseBook{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+#caseBook label{display:grid;gap:6px;margin:14px 0;font-weight:600}
+#caseBook :is(textarea,input){margin:0;width:100%;padding:10px 12px;border-radius:10px;border:1px solid #dce0e4;line-height:1.5;font-weight:400}
+#caseBook textarea{resize:vertical}
+#caseBook .caseLine{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+#caseBook .caseFields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#caseBook .caseFields label{min-width:0;margin-bottom:0}
+#caseBook .caseFields input{min-width:0}
+#caseBook details{margin:15px 0 4px;border-top:1px solid var(--line);padding-top:7px}
+#caseBook summary{font-weight:600}
+#caseBook article{display:grid;grid-template-columns:3em 1fr;gap:8px;border-top:1px solid var(--line);padding:10px 0}
+#caseBook article div{min-width:0}
+#caseBook article p{color:#535964;margin-top:3px}
+#caseList,#caseSource{margin-top:14px}
+#caseSource pre{padding:10px;max-height:23vh;min-height:82px;overflow:auto;background:#f5f6f7;border-radius:8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#caseSource button{margin-top:8px}
+#caseExamples{font:13px/1.5 Consolas,monospace}
+#caseMessage:not(:empty){padding:9px 12px;border-radius:8px;background:#fff5f3;color:#a11c12;margin-top:10px}
+@media(max-width:600px){#caseBook .caseFields{grid-template-columns:1fr;gap:0}}

@@ -3,7 +3,7 @@
 // the same. Keep hashes in the host, outside the model's response.
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto')
 const digest=data=>createHash('sha256').update(data).digest('hex')
-function fileDigest(root,relative){
+function inputFile(root,relative){
   const parts=relative.split(/[\\/]/)
   if(path.isAbsolute(relative)||parts.some(s=>!s||s==='..'||s==='.'||s.includes(':')))throw Error('invalid test path')
   let file=root
@@ -11,6 +11,36 @@ function fileDigest(root,relative){
     file=path.join(file,part)
     if(fs.lstatSync(file).isSymbolicLink())throw Error('linked test path')
   }
+  return file
+}
+// node --test will count an empty JS file as one passing file-level test.
+// Do not treat a legitimate script with only top-level assertions as empty.
+function blankEntry(root,relative){
+  const file=inputFile(root,relative)
+  const stat=fs.statSync(file)
+  if(!stat.isFile())throw Error('not a regular file')
+  if(stat.size>65536)return false
+  const body=fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')
+  const trivia=/(?:^#![^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/|[\s;]+)/y
+  while(trivia.lastIndex<body.length)if(!trivia.test(body))return false
+  return true
+}
+
+function emptyNodeSuite(root,log){
+  const plain=log.replace(/\x1b\[[0-9;]*[A-Za-z]/g,'').replace(/\r/g,'')
+  const counts=[...plain.matchAll(/^(ℹ|#) tests \d+\n\1 suites \d+\n\1 pass (\d+)\n\1 fail \d+$/gm)]
+  const passed=counts.reduce((n,m)=>n+Number(m[2]),0)
+  if(!passed)return false
+  let empty=0,checked=0
+  for(const m of plain.matchAll(/^(?:[✔✓] |ok \d+ - )(.{1,384}?\.[mc]?[jt]s)(?: \([\d.]+(?:ms|s)\))?$/gmi)){
+    if(++checked>256)break
+    const name=m[1].replace(/^\.[\\/]/,'')
+    try{if(blankEntry(root,name)&&++empty>=passed)return true}catch{}
+  }
+  return false
+}
+function fileDigest(root,relative){
+  const file=inputFile(root,relative)
   const stat=fs.statSync(file)
   if(!stat.isFile())throw Error('not a regular file')
   const hash=createHash('sha256'),fd=fs.openSync(file,'r'),buffer=Buffer.allocUnsafe(65536)
@@ -77,4 +107,32 @@ function createEvidence(run){
     run.verification.where=where
   }
 }
-module.exports={createEvidence}
+// Bind an issue to its original test inputs across runs. Compare content, not
+// the modification time or the source being repaired. Repeated rounds share
+// a single capture for each entry point at each boundary.
+function trackChecks(run){
+  const groups=new Map()
+  for(const item of run.items){
+    if(!['test','node','npm','python','cargo','go'].includes(item.kind))continue
+    const key=JSON.stringify([item.kind,item.file])
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key).push(item)
+  }
+  const fingerprint=group=>{
+    try{return capture({folder:run.folder,items:[group[0]]}).hash}catch{return null}
+  }
+  const hashes=new Map([...groups].map(([k,g])=>[k,fingerprint(g)]))
+  return ()=>{
+    for(const [k,g] of groups){
+      const stamp=hashes.get(k)
+      if(stamp&&stamp===fingerprint(g)){
+        for(const item of g)item.proof=stamp
+      }else for(const item of g)if(['pass','fail'].includes(item.status)){
+        item.proof=null
+        item.output+='\n原测试在运行中发生变化或无法读取，请检查后复测。'
+        if(item.status==='pass')item.status='blocked'
+      }
+    }
+  }
+}
+module.exports={createEvidence,trackChecks,blankEntry,emptyNodeSuite}

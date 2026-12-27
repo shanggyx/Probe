@@ -5,6 +5,28 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {setTimeout:wait}=require('node:timers/promises')
 const {createApp}=require('../workspace.cjs')
 
+
+test('单独执行的空脚本或纯注释不能通过，保留顶层断言',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'probe-blank-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const {blankEntry,emptyNodeSuite}=require('../test-evidence.cjs')
+  const {perform}=require('../engine.cjs')
+  const file='sample file.test.cjs'
+  const spec='✔ '+file+' (24.189ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0'
+  const tap='ok 1 - '+file+'\n# tests 1\n# suites 0\n# pass 1\n# fail 0'
+  for(const [body,expected] of [['',true],['\uFEFF// TODO\n /* abc\n */',true],["require('node:assert').equal(3,3)",false]]){
+    fs.writeFileSync(path.join(dir,file),body)
+    assert.equal(blankEntry(dir,file),expected)
+    assert.equal(emptyNodeSuite(dir,spec),expected)
+    assert.equal(emptyNodeSuite(dir,tap),expected)
+    assert.equal(emptyNodeSuite(dir,tap.replace('pass 1','pass 2')),false)
+    const item={kind:'test',file,output:''}
+    assert.equal(await perform({folder:dir},item,new AbortController().signal),expected?'blocked':'pass')
+    if(expected)assert.match(item.output,/空白/)
+  }
+  for(const name of ['../x.test.cjs','C:/x.test.cjs','//server/share/test.js'])assert.throws(()=>blankEntry(dir,name))
+})
+
 const fixtures=[
   ['全部跳过', "test.skip('skip',()=>{})", 'blocked'],
   ['全部待实现', "test.todo('todo')", 'blocked'],

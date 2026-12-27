@@ -30,11 +30,12 @@ function decode(p,current,text,maxRounds=limits.normal){
   if(!Array.isArray(steps)||!steps.length||steps.some(n=>!Number.isInteger(n)||!p.cases[n-1])||Object.keys(output).some(k=>!['rounds','vary','stopOnFailure','steps'].includes(k)))throw Error('模型未返回可用的工具顺序，已保留原方案。请换个说法重试。')
   return validate(p,{name:current.name,rounds,vary,stopOnFailure,keys:steps.map(n=>p.cases[n-1].key)},false,maxRounds)
 }
-async function suggest(p,{flow,provider,request},signal,maxRounds=limits.normal){
-  const info=providers.describe(provider,executable)
+async function suggest(p,{flow,provider,request},signal,maxRounds=limits.normal,custom){
+  require('./web/runner-routing.js').checkChoice(request,provider)
+  const info=providers.describe(provider,executable,custom)
   if(!info.ready)throw Error('当前执行器不可用，请先检查登录或密钥')
   const prompt=prepare(p,flow,request,maxRounds)
-  const result=await providers.request(provider,prompt,signal,executable,processRun)
+  const result=await providers.request(provider,prompt,signal,executable,processRun,custom)
   signal.throwIfAborted()
   return decode(p,flow,result.text,maxRounds)
 }

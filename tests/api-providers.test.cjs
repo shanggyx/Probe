@@ -14,7 +14,7 @@ function isolated(t,env,modelEnv){
   }
 }
 const cases=[
-  ['gpt-api','OPENAI_API_KEY','PROBE_GPT_MODEL','gpt-6.1-terra','gpt-test'],
+  ['gpt-api','OPENAI_API_KEY','PROBE_GPT_MODEL','gpt-6.3-astra','gpt-test'],
   ['gemini-api','GEMINI_API_KEY','PROBE_GEMINI_MODEL','gemini-4-neon','gemini-test'],
   ['deepseek-api','DEEPSEEK_API_KEY','PROBE_DEEPSEEK_MODEL','deepseek-flash','deepseek-test']
 ]

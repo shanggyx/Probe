@@ -9,7 +9,10 @@ function fingerprint(run){
   const root=fs.realpathSync.native(run.folder),stat=fs.statSync(root,{bigint:true})
   const hash=createHash('sha256').update(JSON.stringify([root,String(stat.dev),String(stat.ino),
     run.project,run.provider,run.model,run.request,run.files,run.items.filter(c=>c.kind!=='agent').map(c=>[c.key,c.kind,c.variant])]))
-  if(run.provider!=='codex')hash.update(providers.snapshot(run.folder,run.files[0]).text)
+  if(run.scope==='project'||run.scope==='related'){
+    const scope=require('./project-scope.cjs')
+    hash.update(scope.stamp(scope.read(run.folder,run.files)))
+  }else if(run.provider!=='codex')hash.update(providers.snapshot(run.folder,run.files[0]).text)
   return hash.digest('hex')
 }
 class RepairReview{

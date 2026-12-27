@@ -1,0 +1,123 @@
+:root{--caption:40px}
+body{padding-top:var(--caption);overflow:hidden}
+#titlebar{
+  position:fixed;inset:0 0 auto;height:var(--caption);
+  display:flex;align-items:center;gap:6px;padding:0 0 0 9px;
+  background:#fafafa;border-bottom:1px solid #e9e9ea;
+  user-select:none;app-region:drag;z-index:10
+}
+#windowTools,#menuBar{display:flex;align-items:center;app-region:no-drag}
+#titlebar button{
+  border:0;background:transparent;color:#545659;
+  border-radius:6px;padding:0 11px;height:29px;font-size:13px;font-weight:400
+}
+#captionButtons{margin-left:auto;display:flex;align-self:stretch;app-region:no-drag}
+#titlebar #captionButtons button{width:46px;height:100%;padding:0;display:grid;place-items:center;border-radius:0;color:#504d49}
+#captionButtons svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.15}
+#titlebar #captionButtons #win-close:hover{color:white;background:#c42b1c}
+#captionButtons button:focus-visible{outline-offset:-3px}
+body:has(dialog[open]) #titlebar{app-region:no-drag;pointer-events:none}
+body:has(dialog[open]) #captionButtons{pointer-events:none}
+dialog[open]::backdrop{backdrop-filter:blur(3px)}
+dialog .spread [aria-label="关闭"] svg,#apiClose svg{stroke-width:2.5}
+#windowTools button{width:32px;padding:0}
+#toggleSide{margin-right:3px}
+#windowTools svg{width:17px;height:17px}
+#titlebar button:disabled{opacity:.34}
+#titlebar button:enabled:hover,#titlebar [aria-expanded=true][role=menuitem]{background:#eaeaec;color:#202123}
+#menuLayer{position:fixed;inset:var(--caption) 0 0;z-index:9;user-select:none}
+#menuItems{
+  position:absolute;top:-3px;min-width:207px;padding:5px;
+  background:white;border:1px solid #dedee0;border-radius:11px;
+  box-shadow:0 8px 28px #0001,0 2px 5px #0001
+}
+#menuItems button{
+  display:flex;justify-content:space-between;gap:34px;width:100%;border:0;
+  padding:6px 10px;font-weight:400;font-size:13px;border-radius:6px
+}
+#menuItems hr{margin:4px 6px;border:0;border-top:1px solid #ededed}
+#menuItems button:focus-visible{background:#efeff0;outline:0}
+aside{top:var(--caption);padding-top:17px;padding-bottom:12px}
+.brand{margin-bottom:19px}
+#sideTools{margin-top:auto;border-top:1px solid #e4e4e6;padding-top:7px;flex:none}
+#sideTools button{
+  width:100%;justify-content:flex-start;gap:12px;
+  padding:8px 12px;border:0;color:#37393c;background:transparent
+}
+#sideTools button:hover{background:#e9e9eb}
+#sideTools small{margin-left:auto}
+.foot{margin-top:6px;border:0;padding:4px 12px;color:#626468}
+main{height:calc(100vh - var(--caption));overflow:auto;scroll-padding:12px 0 30px;max-width:none}
+main>*{max-width:1460px;margin-inline:auto}
+.side-hidden aside{display:none}
+.side-hidden main{margin-left:0}
+header{min-height:74px}
+.notices{flex:none;min-width:0;pointer-events:none}
+.notices+#sideTools{margin-top:0}
+#toast{margin:6px 0 9px;padding:9px 11px;border:1px solid #d9dfee;background:#eef2fc;color:#293b5e}
+body.side-hidden{display:flex;flex-direction:column;height:100vh}
+.side-hidden main{flex:1;min-height:0}
+.side-hidden .notices{margin:0 18px}
+.side-hidden #toast{max-width:none;margin:0 auto 10px;text-align:center}
+.compose{position:relative;padding-bottom:16px}
+#request{height:120px;min-height:88px;resize:none}
+.bar{padding-right:18px}
+#resizeGrip{
+  position:absolute;right:2px;bottom:2px;width:23px;height:23px;
+  display:grid;place-items:center;cursor:ns-resize;touch-action:none;
+  border-radius:10px;user-select:none;color:#90939a
+}
+#resizeGrip svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:1.5;pointer-events:none}
+#resizeGrip:hover,#resizeGrip:focus-visible{background:#f2f3f5;color:#28292c}
+#resizeGrip:active{background:#e4e8f6;color:#283663}
+#modal:has(.prefs),#modal:has(#releases){width:min(610px,93vw)}
+.prefs>h3{font-size:14px;margin:10px 0}
+.prefs>label,.channel,.shortcutList>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}
+.prefs>label{font-size:14px;border-top:1px solid var(--line)}
+.prefs>label select,.prefs>label input{width:210px;padding:7px 10px;border-radius:9px;color:#292c30}
+.prefs p{margin:0 0 13px;line-height:1.65;color:#62666c}
+.prefs details{border-top:1px solid var(--line);margin:0 0 7px}
+.prefs details summary{padding:12px 0}
+.channel{font-size:13px;padding:7px 0}
+.channel b{flex:none}
+.channel small{text-align:right;overflow-wrap:anywhere}
+.updatePanel{margin:3px 0 18px;background:#f6f7f9;border:1px solid #e9eaee;border-radius:14px;padding:14px 16px;font-size:14px}
+.updateHeader,.autoUpdates,#installOptions:not([hidden]){display:flex;gap:10px;align-items:center}
+.updateHeader{justify-content:space-between}
+.updatePanel button{font-size:13px;padding:8px 13px}
+.updatePanel small,#updateStatus{font-size:12px;color:#656a73;line-height:1.65}
+.updateHeader small{margin-left:10px}
+#updateStatus{margin-top:5px;overflow-wrap:anywhere}
+#installOptions:not([hidden]){margin-top:10px}
+.autoUpdates{margin:12px 0 3px;padding-top:12px;border-top:1px solid #e4e5e8;cursor:pointer}
+.autoUpdates input{width:16px;height:16px;margin:0;accent-color:#4e51dc}
+#sideTools .hasUpdate::after{content:'新版';margin-left:auto;font-size:11px;padding:2px 7px;border-radius:8px;background:#e7e8ff;color:#4141be}
+#releases{padding-bottom:18px}
+#releases details{border-top:1px solid var(--line);padding:7px 0}
+#releases summary{font-weight:600;font-size:15px}
+#releases summary small{margin-left:10px;background:#eeefff;color:#4846b4;border-radius:12px;padding:3px 9px;font-weight:500}
+#releases h3{margin:8px 0;font-size:16px}
+#releases p{margin:9px 0;line-height:1.8;color:#494d53;overflow-wrap:anywhere;user-select:text}
+.about{display:flex;gap:12px;align-items:center;margin:12px 0}
+.about img{width:44px}
+.shortcutList{padding-bottom:16px}
+.shortcutList kbd{font:inherit;color:#555961}
+@media(max-height:760px){
+  aside{padding-top:11px;padding-bottom:8px}
+  .brand{margin-bottom:12px}
+  .rule{margin:12px 9px 8px}
+  nav button,#projects button,#sideTools button{padding:7px 10px}
+  .foot{margin-top:2px}
+  header{min-height:60px}
+  .hero{padding-top:0}
+  #modes{margin-top:10px}
+}
+@media(max-width:700px){
+  body:not(.side-hidden){overflow:auto}
+  body:not(.side-hidden) main{height:auto;overflow:visible}
+  aside{padding:8px 12px}
+  .brand{display:none}
+  #sideTools{display:none}
+  #titlebar{gap:0;padding-left:3px}
+  #titlebar button{padding:0 6px}
+}

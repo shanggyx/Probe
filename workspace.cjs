@@ -60,6 +60,18 @@ function createApp(root=local,notify=()=>{}){
     if(linked&&run.review?.note){
       linked.detail=clip('用户补充（尚未执行）\n'+run.review.note+'\n\n'+linked.detail,8000)
     }
+    function checkOriginal(issue,items){
+      if(!issue?.key||['audit','repair'].includes(issue.key))return true
+      const match=items.find(c=>c.key===issue.key&&(c.variant||1)===(issue.variant||1))
+      let why=''
+      if(!match)why='本次未包含原失败场景，不能据此验收。'
+      else if(match.proof!==undefined&&(!issue.proof||match.proof!==issue.proof))
+        why=issue.proof?'用例或测试配置已变化，当前结果不能证明原问题已修复。':'原记录没有可比的用例摘要，请人工核对。'
+      if(!why){delete issue.reviewReason;return true}
+      issue.reviewReason=why
+      run.reviewReason=why
+      return false
+    }
     const repair=(run.mode==='repair'||run.mode==='cycle'&&run.items[0].status==='found')&&linked
     if(linked&&run.verification?.blocked){
       linked.detail=clip(clean(run.verification.message)+'\n\n'+linked.detail,8000)
@@ -67,7 +79,7 @@ function createApp(root=local,notify=()=>{}){
     if(repair&&repair.state!=='已关闭'){
       const agent=run.items.find(c=>c.key==='repair')
       const checks=run.items.filter(c=>c.kind!=='agent')
-      const ready=!run.verification?.blocked&&run.status==='done'&&agent?.status==='changed'&&checks.length>0&&checks.every(c=>c.status==='pass')
+      const ready=!run.verification?.blocked&&run.status==='done'&&agent?.status==='changed'&&checks.length>0&&checks.every(c=>c.status==='pass')&&checkOriginal(repair,checks)
       repair.state=ready?'待验证':'待处理'
     }
     if(run.verification?.blocked)return
@@ -102,6 +114,13 @@ function createApp(root=local,notify=()=>{}){
         if(run.frequency!=='待确认')issue.manual=true
         if(run.priority==='紧急')issue.priority='紧急'
       }
+      if(stats.failed&&!issue.proof&&c.proof)issue.proof=c.proof
+      if(!stats.failed&&!checkOriginal(issue,group)){
+        issue.latestRun=run.id
+        issue.state='待处理'
+        continue
+      }
+      if(stats.failed)delete issue.reviewReason
       Object.assign(issue,{latestRun:run.id,count:stats.count,failed:stats.failed,vary:run.vary})
       // A matching case contributes stats, but cannot decide the whole repair.
       if(issue!==repair)issue.state=stats.failed?'待处理':'待验证'
@@ -110,23 +129,74 @@ function createApp(root=local,notify=()=>{}){
   const summary=({items,...r})=>({...r,items:items.map(({output,...c})=>c)})
   // Executable discovery walks PATH. Refresh on a short TTL, always re-check at launch.
   let cli=new Map(),expires=0
+  // Absence of a policy is the legacy seven-provider workspace.
+  function status(id){
+    check(providers.ids.includes(id),'未知执行器')
+    const value=db.runnerPolicy?.[id]
+    return value===undefined||value==='enabled'?'enabled':value==='paused'?'paused':'removed'
+  }
+  function requireRunner(id){
+    check(status(id)==='enabled','执行器已停用或移除，请在执行器管理中重新接入')
+  }
+  function defaultRunner(){
+    const id=db.defaultProvider??'codex'
+    return providers.ids.includes(id)&&status(id)==='enabled'?id:''
+  }
+  function changeRunner(data){
+    check(!drafting&&!active,'任务或工作流正在运行，请先完成或停止')
+    const {id,from,to}=data||{}
+    check(status(id)===from,'执行器状态已变化，请刷新')
+    check(({enabled:['paused','removed'],paused:['enabled','removed'],removed:['enabled']})[from].includes(to),'无效的执行器操作')
+    const previous={cliPaths:db.cliPaths,runnerPolicy:db.runnerPolicy,defaultProvider:db.defaultProvider}
+    if(to!=='enabled'&&defaultRunner()===id)db.defaultProvider=''
+    db.runnerPolicy={...db.runnerPolicy,[id]:to}
+    if(to==='enabled')delete db.runnerPolicy[id]
+    if(to==='removed'){db.cliPaths={...db.cliPaths};delete db.cliPaths[id]}
+    try{save()}catch(e){Object.assign(db,previous);throw e}
+    expires=0
+    return {id,status:to}
+  }
   function state(){
     if(Date.now()>=expires){
-      cli=new Map(providers.ids.filter(id=>!id.endsWith('-api')).map(id=>[id,providers.describe(id,executable)]))
+      cli=new Map(providers.ids.filter(id=>!id.endsWith('-api')&&status(id)==='enabled').map(id=>[id,providers.describe(id,executable,db.cliPaths?.[id])]))
       expires=Date.now()+30000
     }
-    const options=providers.ids.map(id=>cli.get(id)||providers.describe(id,executable))
-    return {maxRounds:db.maxRounds,providers:options,workflows:db.workflows,projects:db.projects.map(describeCached),runs:db.runs.map(summary),issues:db.issues.map(({detail,...i})=>i),
-      active:active?.id,pendingReview:!!active?.question,roots:db.roots,codex:options[0].ready,browser:!!chromium()}
+    const runners=providers.ids.map(id=>{
+      const condition=status(id)
+      if(condition!=='enabled')return {id,label:providers.label(id),status:condition,ready:false}
+      return {...(cli.get(id)||providers.describe(id,executable,db.cliPaths?.[id])),status:condition}
+    })
+    const options=runners.filter(p=>p.status==='enabled')
+    return {defaultProvider:defaultRunner(),maxRounds:db.maxRounds,providers:options,runners,workflows:db.workflows,projects:db.projects.map(describeCached),runs:db.runs.map(summary),issues:db.issues.map(({detail,...i})=>i),
+      active:active?.id,pendingReview:!!active?.question,roots:db.roots,codex:options.some(p=>p.id==='codex'&&p.ready),browser:!!chromium()}
   }
   function action(route,data){
     if(route==='state')return state()
-    if(route==='roundLimit'){
+    if(route==='rescanRunners'){expires=0;return state()}
+    if(route==='runnerPolicy')return changeRunner(data)
+    if(route==='runnerPath'){
+      check(!active&&!drafting,'请等待当前任务结束')
+      const id=data?.id
+      requireRunner(id)
+      const file=providers.validatePath(id,data.path,executable)
+      const old=db.cliPaths
+      db.cliPaths={...old,[id]:file}
+      if(!file)delete db.cliPaths[id]
+      try{save()}catch(e){db.cliPaths=old;throw e}
+      expires=0
+      return {id,custom:file}
+    }
+    if(route==='preferences'||route==='roundLimit'){
       check(!drafting&&!active,'任务或工作流正在运行，请完成后再调整上限')
       check(data?.maxRounds!==undefined,'缺少轮数上限')
-      const previous=db.maxRounds
-      db.maxRounds=limits.limit(data.maxRounds)
-      try{save()}catch(e){db.maxRounds=previous;throw e}
+      const maxRounds=limits.limit(data.maxRounds)
+      const previous={maxRounds:db.maxRounds,defaultProvider:db.defaultProvider}
+      if(route==='preferences'){
+        if(data.defaultProvider!=='')requireRunner(data.defaultProvider)
+        db.defaultProvider=data.defaultProvider
+      }
+      db.maxRounds=maxRounds
+      try{save()}catch(e){Object.assign(db,previous);throw e}
       return {maxRounds:db.maxRounds}
     }
     if(route==='cancelFlow'){drafting?.abort();return {}}
@@ -160,13 +230,22 @@ function createApp(root=local,notify=()=>{}){
       save();return {}
     }
     const p=catalog.describe(find(db.projects,data.project))
+    if(['casePlan','casePreview','caseAdd'].includes(route)){
+      check(sameTarget(data,p),'目标项目已变化，请重新选择')
+      const book=require('./casebook.cjs')
+      if(route==='casePlan')return book.design(data.request,data.expectation)
+      if(route==='casePreview')return book.preview(p,data,clean)
+      check(!active&&!drafting,'请先结束当前任务，再添加测试')
+      return book.add(p,data,clean)
+    }
     if(route==='saveFlow'||route==='suggestFlow'){
       check(p.folder===data.folder&&p.url===data.url,'项目地址已变更，请重新选择')
       const same=f=>f.project===p.id&&f.folder===p.folder&&f.url===p.url
       if(route==='suggestFlow'){
         check(!drafting,'已有提案正在生成')
+        requireRunner(data.provider)
         drafting=new AbortController()
-        return workflow.suggest(p,data,drafting.signal,db.maxRounds).finally(()=>{drafting=null})
+        return workflow.suggest(p,data,drafting.signal,db.maxRounds,db.cliPaths?.[data.provider]).finally(()=>{drafting=null})
       }
       const spec=workflow.validate(p,data.flow,false,db.maxRounds)
       const item=data.id?find(db.workflows,data.id):null
@@ -182,11 +261,17 @@ function createApp(root=local,notify=()=>{}){
       const issue=addIssue(p,data)
       save();return issue
     }
+    if(route==='projectPreview'){
+      check(p.local&&p.folder===data.folder,'项目目录已变更，请刷新')
+      const scope=require('./project-scope.cjs')
+      return data.related?scope.related(p.folder,data.request,data.single===true):scope.preview(p.folder,data.request)
+    }
     if(route==='start'){
       check(!active,'已有任务正在运行')
       check(p.folder===data.folder&&p.url===data.url,'目标地址变了，请刷新后确认')
-      const run=plan(p,data,db.maxRounds)
-      if(run.provider)check(providers.describe(run.provider,executable).ready,'此执行器不可用，请核对安装与配置')
+      if(data.mode&&data.mode!=='suite')requireRunner(data.provider??'codex')
+      const run=plan(p,data,db.maxRounds,db.cliPaths?.[data.provider??'codex'])
+      if(run.provider)check(providers.describe(run.provider,executable,run.cliPath).ready,'此执行器不可用，请核对安装与配置')
       if(data.sourceRun){
         check(sameTarget(find(db.runs,data.sourceRun),p),'原记录与当前项目地址不一致，请重新选择项目')
       }
@@ -216,6 +301,6 @@ function createApp(root=local,notify=()=>{}){
     }
     throw Error('未知操作')
   }
-  return {action,isBusy:()=>!!active,stop:()=>controller?.abort()}
+  return {action,requireRunner,isBusy:()=>!!active,connectionBusy:()=>!!active||!!drafting,stop:()=>controller?.abort()}
 }
 module.exports={createApp}

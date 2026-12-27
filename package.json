@@ -1,14 +1,14 @@
 {
   "name": "probe-desktop",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.9",
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.cjs",
-    "test:desktop": "node tests/ui.cjs && node tests/desktop-regression.cjs && node tests/close-dialog.cjs",
+    "test:desktop": "node tests/ui.cjs && node tests/desktop-regression.cjs && node tests/close-dialog.cjs && node tests/shell.cjs && node tests/connections.cjs && node tests/runners.cjs && node tests/project-ui.cjs",
     "build": "node build.cjs",
     "installer": "node build.cjs --installer",
     "test:live": "node tests/live.cjs",

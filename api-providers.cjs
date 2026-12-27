@@ -1,39 +1,13 @@
 'use strict'
+const {ids,spec,createSettings}=require('./api-settings.cjs')
+const settings=createSettings()
+const {init,describe,configure,save}=settings
 
-// All three providers expose Chat Completions on their own HTTPS origin.
-// Only the model identifier is configurable. Only a new session key can enter the main process. No key is sent back.
-const providers={
-  'gpt-api':{
-    label:'GPT API',env:'OPENAI_API_KEY',override:'PROBE_GPT_MODEL',model:'gpt-6.1-terra',
-    url:'https://api.openai.com/v1/chat/completions'
-  },
-  'gemini-api':{
-    label:'Gemini API',env:'GEMINI_API_KEY',override:'PROBE_GEMINI_MODEL',model:'gemini-4-neon',
-    url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
-  },
-  'deepseek-api':{
-    label:'DeepSeek API',env:'DEEPSEEK_API_KEY',override:'PROBE_DEEPSEEK_MODEL',model:'deepseek-flash',
-    url:'https://api.deepseek.com/chat/completions'
-  }
-}
-const ids=Object.freeze(Object.keys(providers))
-
-const session=new Map()
-function configure(id,key,model){
-  if(!ids.includes(id))throw Error('未知 API 服务')
-  if(key===null){session.delete(id);return}
-  if(typeof key!=='string'||!/^[!-~]{8,512}$/.test(key.trim()))throw Error('请输入有效的 API 密钥')
-  if(typeof model!=='string'||!model.trim().startsWith(id==='gpt-api'?'gpt-':id.split('-')[0]+'-')||!/^[a-zA-Z0-9._-]{3,120}$/.test(model.trim())||model.trim()===key.trim())throw Error('请核对当前服务的模型名称')
-  session.set(id,{key:key.trim(),model:model.trim()})
-}
-function secret(id){return session.get(id)?.key||process.env[providers[id].env]?.trim()||''}
-function describe(id){
-  if(!ids.includes(id))throw Error('未知 API 服务')
-  const p=providers[id],key=secret(id)
-  const name=session.get(id)?.model||process.env[p.override]?.trim()||p.model
-  // Do not display misplaced credentials or URLs as a model name.
-  const model=/^(?:gpt-|o\d|gemini-|deepseek-)[a-zA-Z0-9._-]{0,120}$/.test(name)&&name!==key?name:''
-  return {id,temporary:session.has(id),label:p.label,model,ready:!!model&&/^[\x21-\x7e]+$/.test(key),env:p.env}
+function reasoning(id,effort){
+  if(effort==='auto')return {}
+  if(id!=='deepseek-api')return {reasoning_effort:effort}
+  if(effort==='none')return {thinking:{type:'disabled'}}
+  return {thinking:{type:'enabled'},reasoning_effort:effort}
 }
 
 function readUsage(u={}){
@@ -48,30 +22,48 @@ function readUsage(u={}){
 
 function httpError(label,status){
   const hint={
-    400:'请检查模型名、输入长度和 JSON 支持',401:'请检查密钥',402:'请检查账户余额',
-    403:'请检查模型权限',404:'请检查模型是否可用',429:'请检查额度或稍后重试'
+    400:'请检查模型名、推理强度和 JSON 支持',401:'请检查密钥',402:'请检查账户余额',
+    403:'请检查模型权限',404:'请检查接口路径和模型名称',429:'请检查额度或稍后重试'
   }[status]||'请求未完成'
   return Error(label+' HTTP '+status+'，'+hint)
 }
 
 async function request(id,prompt,{signal}={}){
-  const {label,model,ready,env}=describe(id),provider=providers[id]
+  return send(settings.current(id),prompt,signal)
+}
+async function testConnection(data,signal){
+  const config=settings.preview(data)
+  const nonce=String(require('node:crypto').randomInt(10000000,100000000))
+  const start=Date.now()
+  const result=await send(config,'Copy the exact JSON object below. Preserve all eight digits as a string. Return only this JSON object: '+JSON.stringify({probe:nonce}),signal,true)
+  let received
+  try{
+    const text=result.text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')
+    received=JSON.parse(text)?.probe
+  }catch{throw Error('接口可达，但返回的内容无法解析为 JSON，请检查兼容格式。')}
+  if(received!==nonce)throw Error('接口可达，但模型没有准确返回本次校验词。请重试或核对模型配置。')
+  return {ms:Date.now()-start,model:config.model,url:config.url,effort:config.effort,reported:result.model||''}
+}
+async function send(config,prompt,signal,testing=false){
+  const {id,key,model,url,effort,invalid}=config
+  const provider=spec(id),{label,env}=provider
+  if(invalid)throw Error('本机配置读取失败，请先在接口设置中恢复或重设')
   if(typeof prompt!=='string'||!prompt.trim())throw Error('请填写 API 请求内容')
   if(!model)throw Error('请检查模型配置 '+provider.override)
-  if(!ready)throw Error(label+' 需要设置有效的 '+env)
+  if(!/^[!-~]{8,2048}$/.test(key))throw Error(label+' 需要填写接口密钥或设置 '+env)
   if(signal?.aborted)throw Error(label+' 请求已取消')
-  const timeout=AbortSignal.timeout(180000)
+  const timeout=AbortSignal.timeout(testing?60000:180000)
   const body={
-    model,
+    model,...reasoning(id,effort),
     messages:[{role:'system',content:'仅输出要求的 JSON 对象，不要使用 Markdown 代码块。'},{role:'user',content:prompt}],
     response_format:{type:'json_object'},
-    ...(id==='gpt-api'?{max_completion_tokens:16384,store:false}:{max_tokens:16384})
+    ...(id==='gpt-api'?{max_completion_tokens:testing?2048:16384,store:false}:{max_tokens:testing?2048:16384})
   }
   let response,data
   try{
-    response=await fetch(provider.url,{
+    response=await fetch(url,{
       method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout,
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret(id)},
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
       body:JSON.stringify(body)
     })
     if(response.ok)data=await response.json()
@@ -88,7 +80,9 @@ async function request(id,prompt,{signal}={}){
   if(choice?.finish_reason!=='stop'||choice.message?.refusal||typeof text!=='string'||!text.trim()){
     throw Error(label+' 未返回完整文本')
   }
-  return {text,usage:readUsage(data.usage??{})}
+  if(text.includes(key))throw Error(label+' 响应含有敏感凭据，已阻止保存')
+  const reported=typeof data.model==='string'&&/^[\w./:-]{1,160}$/.test(data.model)&&!data.model.includes(key)?data.model:undefined
+  return {text,usage:readUsage(data.usage??{}),model:reported}
 }
 
-module.exports={ids,describe,request,configure}
+module.exports={ids,describe,request,configure,save,init,testConnection}

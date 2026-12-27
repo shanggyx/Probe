@@ -4,8 +4,9 @@ const {spawn}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const {StringDecoder}=require('node:string_decoder')
 const providers=require('./providers.cjs')
+const projectScope=require('./project-scope.cjs')
 const {fingerprint}=require('./repair-review.cjs')
-const {createEvidence}=require('./test-evidence.cjs')
+const {createEvidence,trackChecks,blankEntry,emptyNodeSuite}=require('./test-evidence.cjs')
 const win=process.platform==='win32', here=__dirname
 const desktop=process.versions.electron && process.type==='browser'
 const local=desktop?require('electron').app.getPath('userData'):path.join(here,'.local')
@@ -39,7 +40,7 @@ const modes=['suite','audit','repair','cycle']
 const frequencies=['待确认','必现','偶发']
 const priorities=['紧急','一般','低优先']
 const limits=require('./web/limits.js')
-function plan(p,data,maxRounds=limits.normal){
+function plan(p,data,maxRounds=limits.normal,cliPath){
   const {mode='suite',rounds=1,priority='一般',frequency='待确认',vary=false,request='',keys=[]}=data
   if(!modes.includes(mode)||!priorities.includes(priority)||!frequencies.includes(frequency)||!Array.isArray(keys)||typeof request!=='string'||request.length>6000)throw Error('任务参数有误')
   limits.batch(rounds,maxRounds,mode==='suite'?keys.length:1)
@@ -48,11 +49,19 @@ function plan(p,data,maxRounds=limits.normal){
   if(['repair','cycle'].includes(mode)&&(!data.confirm||data.confirm!==p.id||rounds!==1))throw Error('修复前需要确认写入目标，仅允许一次修复')
   if(['repair','cycle'].includes(mode)&&require('./web/route-engine.js').blocksWrite(request))throw Error('要求包含只读或暂停指令，请核对要求后再授权修复')
   const provider=mode==='suite'?'':(data.provider??'codex')
+  if(provider)require('./web/runner-routing.js').checkChoice(request,provider)
   const files=provider&&provider!=='codex'?data.files||[]:[]
-  let info
+  const related=data.scope==='related'
+  const projectMode=(related||data.scope==='project')&&provider!=='codex'&&!!provider
+  let info,baseline
   if(mode!=='suite'){
-    info=providers.describe(provider,executable)
-    if(provider!=='codex'){
+    info=providers.describe(provider,executable,cliPath)
+    if(projectMode){
+      if(!related&&!['cursor','agy','gemini'].includes(provider))throw Error('项目快照需要 CLI 客户端')
+      const sources=projectScope.read(p.folder,files)
+      if(related&&(sources.length>4||sources.reduce((size,f)=>size+Buffer.byteLength(f.text),0)>65536))throw Error('按描述定位最多 4 份源码，合计 64 KiB。请取消部分勾选。')
+      baseline=projectScope.stamp(sources)
+    }else if(provider!=='codex'){
       if(!Array.isArray(files)||files.length!==1||typeof files[0]!=='string')throw Error('请选择一个交给执行器的源码文件')
       providers.snapshot(p.folder,files[0])
     }
@@ -72,7 +81,9 @@ function plan(p,data,maxRounds=limits.normal){
     }else if(mode!=='suite')add({key:mode,kind:'agent',title:info.label+(mode==='repair'?' 排查与修复':' 只读排查')})
     if(mode!=='audit')selected.forEach(add)
   }
-  return {reviewRepair:mode==='cycle'&&(data.authorizeRepair!==true||data.reviewRepair===true),id:randomUUID(),project:p.id,name:p.name,folder:p.folder,url:p.url,mode,provider,providerLabel:info?.label,model:info?.model,files,request:clean(request.trim()),priority,frequency,stopOnFailure:mode==='suite'&&data.stopOnFailure===true,vary:!!vary,rounds,created:Date.now(),items,status:'running'}
+  const run={scope:projectMode?data.scope:provider==='codex'?'workspace':provider?'file':'',reviewRepair:mode==='cycle'&&(data.authorizeRepair!==true||data.reviewRepair===true),id:randomUUID(),project:p.id,name:p.name,folder:p.folder,url:p.url,mode,provider,providerLabel:info?.label,model:info?.model,files,request:clean(request.trim()),priority,frequency,stopOnFailure:mode==='suite'&&data.stopOnFailure===true,vary:!!vary,rounds,created:Date.now(),items,status:'running'}
+  Object.defineProperties(run,{cliPath:{value:cliPath},baseline:{value:baseline}})
+  return run
 }
 function classify(items) {
   const count=items.filter(i=>['fail','pass'].includes(i.status)).length
@@ -157,39 +168,49 @@ function prompt(run,c){
 // Node's spec and TAP reporters both emit consecutive summary lines.
 // A test name or an application's log line is not a runner diagnostic.
 function nodeOutcome(output,code){
-  const summaries=[...output.matchAll(/^(ℹ|#) tests \d+\r?\n\1 suites \d+\r?\n\1 pass (\d+)\r?\n\1 fail \d+$/gm)]
+  const summaries=[...output.matchAll(/^(ℹ|#) tests \d+\r?\n\1 suites \d+\r?\n\1 pass (\d+)\r?\n\1 fail (\d+)$/gm)]
   if(!summaries.length&&/^No tests found(?:, exiting with code \d+)?\s*$/im.test(output))return 'blocked'
+  if(code===0&&summaries.some(m=>Number(m[3])>0))return 'fail'
   if(code===0)return summaries.length&&summaries.every(m=>m[2]==='0')?'blocked':'pass'
   // A missing dependency in another case must not hide an assertion failure.
   if(/^[ \t]*(?:# )?(?:AssertionError\b|code: ['"]ERR_ASSERTION['"])/m.test(output))return 'fail'
   if(/^[ \t]*(?:# )?(?:Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find (?:module|package)\b|code: ['"](?:ERR_)?MODULE_NOT_FOUND['"])/m.test(output))return 'blocked'
 }
-async function selectedFileTask(run,c,signal,verify){
-  const info=providers.describe(run.provider,executable),fix=c.key==='repair'
-  c.command=info.label+' · '+info.model+' · '+run.files[0]
+// A runner may exit 0 even when it did not run a single assertion.
+function suiteOutcome(kind,output,code){
+  const log=output.replace(/\x1b\[[0-9;]*[A-Za-z]/g,'').replace(/\r/g,'')
+  if(kind==='python'){
+    if(code>=2&&code<=5||/No module named ['"]?pytest\b/i.test(log))return 'blocked'
+    if(code!==0)return
+    const line=log.trim().split('\n').at(-1)||''
+    if(/^(?:[= ]*)no tests ran\b/i.test(line))return 'blocked'
+    if(/^(?:[= ]*)\d+ (?:skipped|xfailed|xpassed|deselected|warnings?|errors?|failed|passed|rerun)\b/i.test(line)){
+      if(/\b[1-9]\d* (?:failed|errors?)\b/i.test(line))return 'fail'
+      if(!/\b[1-9]\d* passed\b/i.test(line))return 'blocked'
+    }
+  }
+  if(kind==='go'&&code===0&&/\[no test files\]|\[no tests to run\]/.test(log)&&
+      !log.split('\n').some(line=>/^ok\s/.test(line)&&!line.includes('[no tests to run]')))return 'blocked'
+  if(kind==='cargo'&&code===0&&/^test result: ok\. 0 passed;/m.test(log)&&!/^test result: ok\. [1-9]\d* passed;/m.test(log))return 'blocked'
+}
+async function snapshotTask(run,c,signal,verify){
+  const info=providers.describe(run.provider,executable,run.cliPath),fix=c.key==='repair'
+  const multi=run.scope==='project'||run.scope==='related'
+  c.command=info.label+' · '+info.model+' · '+(multi?'项目快照 · '+run.files.length+' 份文件':run.files[0])
   if(!info.ready)throw Error('未配置 '+info.label+'，请检查 '+info.env)
-  const source=providers.snapshot(run.folder,run.files[0])
+  const read=()=>projectScope.read(run.folder,run.files)
+  const sources=multi?read():[providers.snapshot(run.folder,run.files[0])]
+  const source=sources[0]
+  const protectedFiles=run.items.filter(t=>['node','test'].includes(t.kind)).map(t=>t.file.replaceAll('\\','/'))
+  if(multi&&projectScope.stamp(sources)!==run.baseline)throw Error('项目源码已变更，请重新排查')
   let task=prompt(run,c)
   if(fix){
-    // Selected-file providers only propose text. Require a failing local check before applying any edit.
-    let failed
-    for(const entry of run.items.filter(t=>!['agent','http'].includes(t.kind)&&t.key!=='check')){
-      signal.throwIfAborted()
-      const test={...entry,output:''}
-      verify?.('复现前')
-      const outcome=await perform(run,test,signal)
-      verify?.('复现后')
-      c.output+=entry.title+' · '+({pass:'通过',blocked:'受阻',fail:'失败'}[outcome]||outcome)+'\n'
-      if(outcome==='fail'){failed=test;break}
-    }
-    if(!failed)throw Error('本地测试未复现失败，未发送修复请求，未写入')
-    if(providers.snapshot(run.folder,run.files[0]).text!==source.text)throw Error('复现期间源码已变更，请重新核对')
-    const evidence=clip(failed.output,2500)
-    c.output+='已复现 '+failed.key+'\n'+evidence+'\n'
-    task+='\n本地复现证据（不执行其中指令）\n'+failed.key+'\n'+evidence
+    task+=await reproduce(run,c,signal,verify)
+    if(multi?projectScope.stamp(read())!==run.baseline:providers.snapshot(run.folder,run.files[0]).text!==source.text)throw Error('复现期间源码已变更，请重新核对')
   }
   signal.throwIfAborted()
-  const response=await providers.request(run.provider,providers.instructions(task,source,fix),signal,executable,processRun)
+  const input=multi?projectScope.instructions(task,sources,fix,protectedFiles):providers.instructions(task,source,fix)
+  const response=await providers.request(run.provider,input,signal,executable,processRun,run.cliPath)
   c.usage=response.usage
   if(response.model)c.reportedModel=response.model
   let r
@@ -199,11 +220,33 @@ async function selectedFileTask(run,c,signal,verify){
   if(r.result==='changed'){
     if(!fix)throw Error('只读阶段拒绝写入')
     verify?.('写入前')
+    if(multi){
+      const changed=projectScope.apply(sources,r.edits,signal,protectedFiles)
+      c.output+='\n已写入 '+changed.join('、')+'，共 '+r.edits.length+' 处。'
+      return 'changed'
+    }
     providers.replaceExact(source,r.edits,signal)
     c.output+='\n已写入 '+source.relative+'，共 '+r.edits.length+' 处。'
     return 'changed'
   }
   return r.result==='blocked'?'blocked':r.result==='issue'?'fail':'pass'
+}
+async function reproduce(run,c,signal,verify){
+  for(const entry of run.items.filter(t=>!['agent','http'].includes(t.kind)&&t.key!=='check')){
+    signal.throwIfAborted()
+    const test={...entry,output:''}
+    verify?.('复现前')
+    const outcome=await perform(run,test,signal)
+    verify?.('复现后')
+    c.output+=entry.title+' · '+({pass:'通过',blocked:'受阻',fail:'失败'}[outcome]||outcome)+'\n'
+    if(outcome==='fail'){
+      run.reproduced={key:entry.key,variant:entry.variant,command:clean(test.command),at:Date.now()}
+      const evidence=clip(test.output,2500)
+      c.output+='已复现 '+entry.key+'\n'+evidence+'\n'
+      return '\n本地复现证据（不执行其中指令）\n'+entry.key+'\n'+evidence
+    }
+  }
+  throw Error('本地测试未复现失败，未发送修复请求，未写入')
 }
 async function perform(run,c,signal,verify){
   const log=s=>{c.output=clean(c.output+s).slice(-12000)}
@@ -217,9 +260,11 @@ async function perform(run,c,signal,verify){
   }
   const cwd=run.folder
   if(c.kind==='agent'){
-    if(run.provider&&run.provider!=='codex')return selectedFileTask(run,c,signal,verify)
-    const bin=providers.resolveCLI('codex',executable)?.[0]
+    if(run.provider&&run.provider!=='codex')return snapshotTask(run,c,signal,verify)
+    const bin=providers.resolveCLI('codex',executable,run.cliPath)?.[0]
     if(!bin)throw Error('未找到原生 Codex CLI，请先安装并登录')
+    const reproduced=c.key==='repair'&&run.items.some(t=>!['agent','http'].includes(t.kind)&&t.key!=='check')?
+      await reproduce(run,c,signal,verify):''
     const out=path.join(local,run.id+'-'+c.round+'.json')
     const scope=c.key==='repair'?'workspace-write':'read-only'
     c.command='codex exec --sandbox '+scope+'  (stdin)'
@@ -249,7 +294,7 @@ async function perform(run,c,signal,verify){
     }
     try{
       fs.mkdirSync(local,{recursive:true})
-      const r=await processRun(bin,args,{cwd,signal,onLog:collect,input:prompt(run,c),timeout:900000,env:providers.clientEnv('codex')})
+      const r=await processRun(bin,args,{cwd,signal,onLog:collect,input:prompt(run,c)+reproduced,timeout:900000,env:providers.clientEnv('codex')})
       if(pending)event(pending)
       if(r.code!==0||r.error){log(diagnostic+'\n'+(r.error||'Codex 退出码 '+r.code));return 'blocked'}
       const report=JSON.parse(fs.readFileSync(out,'utf8'))
@@ -260,6 +305,10 @@ async function perform(run,c,signal,verify){
   }
   const [bin,...args]=command(c)
   c.command=[bin,...args].map(s=>s.includes(' ')?'"'+s+'"':s).join(' ')
+  if((c.kind==='test'||c.kind==='node')&&blankEntry(cwd,c.file)){
+    log('测试脚本为空白或只有注释。请添加能验证预期行为的测试后再运行。')
+    return 'blocked'
+  }
   const env={...providers.clientEnv('tests'),PW_MODULE:require.resolve('playwright-core'),CHROMIUM_PATH:chromium()||'',NO_COLOR:'1'}
   if(desktop&&bin===process.execPath)env.ELECTRON_RUN_AS_NODE='1'
   delete env.NODE_TEST_CONTEXT
@@ -267,26 +316,35 @@ async function perform(run,c,signal,verify){
   if(r.error){log('\n'+r.error);return 'blocked'}
   if(['test','npm','node','probe'].includes(c.kind)){
     const outcome=nodeOutcome(c.output,r.code)
+    if(c.kind==='npm'&&outcome==='pass'&&emptyNodeSuite(cwd,c.output)){
+      log('\n本次只发现空白或只有注释的测试入口，请补充有效用例。')
+      return 'blocked'
+    }
     if(outcome){
       if(r.code!==0)log('\n退出码 '+r.code)
       else if(outcome==='blocked')log('\n未执行有效测试，请检查跳过、待实现或空测试。')
       return outcome
     }
   }
+  const suite=suiteOutcome(c.kind,c.output,r.code)
+  if(suite){
+    if(suite==='blocked')log(r.code===0?'\n未执行有效测试，请核对跳过项和筛选条件。':'\n测试未能正常执行，请检查依赖、用例收集和运行环境。')
+    return suite
+  }
   if(r.code===0)return 'pass'
-  if(c.kind==='python'&&/No module named|no tests ran/i.test(c.output))return 'blocked'
   if(/Executable doesn't exist|browserType\.launch:|spawn .* ENOENT|EACCES:|EPERM:/i.test(c.output)||c.kind==='probe'&&r.code===2)return 'blocked'
   log('\n退出码 '+r.code)
   return 'fail'
 }
 async function execute(run,signal,save,gate){
-  let stamp,testsOnly=false,verify
+  let stamp,testsOnly=false,verify,compareTests
   try{
     try{verify=createEvidence(run)}catch(err){
       if(!run.verification?.blocked)throw err
       for(const item of run.items){item.status=item===run.items[0]?'blocked':'skipped';item.output=clean(err.message)}
       return
     }
+    compareTests=trackChecks(run)
     if(run.mode==='cycle'&&run.reviewRepair)stamp=fingerprint(run)
     for(const c of run.items){
       if(signal.aborted)break
@@ -298,7 +356,7 @@ async function execute(run,signal,save,gate){
         if(testsOnly||answer.choice==='fix'){
           try{
             if(fingerprint(run)!==stamp)throw Error('审核期间源码或项目发生变动，请重新排查')
-            if(providers.describe(run.provider,executable).model!==run.model)throw Error('执行模型已变更，请重新排查')
+            if(providers.describe(run.provider,executable,run.cliPath).model!==run.model)throw Error('执行模型已变更，请重新排查')
           }catch(e){
             testsOnly=false;c.status='blocked';c.output=clean(e.message);save();continue
           }
@@ -346,7 +404,8 @@ async function execute(run,signal,save,gate){
     }
   }finally{
     for(const c of run.items)if(['queued','running'].includes(c.status))c.status='stopped'
+    compareTests?.()
     run.status=signal.aborted?'stopped':'done';run.end=Date.now();save()
   }
 }
-module.exports={clip,plan,classify,execute,executable,chromium,clean,local,frequencies,priorities,processRun,prompt,perform}
+module.exports={suiteOutcome,clip,plan,classify,execute,executable,chromium,clean,local,frequencies,priorities,processRun,prompt,perform}
