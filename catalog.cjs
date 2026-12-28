@@ -119,8 +119,9 @@ function describe(p){
     keywords:[...new Set([p.name,...p.aliases,...(meta.aliases||[]),p.folder,p.url,p.url&&new URL(p.url).hostname].filter(Boolean))],
     cases:cases.map(([key,title,kind,file])=>({key,title,kind,file}))}
 }
-// Directory timestamps cover file listings, but not edits or nested adapter markers.
+// Directory timestamps are not a reliable stand-in for file listings; include shallow names.
 const describeInputs=['.','test','tests','package.json','README.md',...adapters.flatMap(([a,b])=>[a,b])]
+const describeListings=new Set(['.','test','tests'])
 function createDescribeCache(){
   const cache=new Map()
   return function cachedDescribe(p){
@@ -128,8 +129,10 @@ function createDescribeCache(){
     let signature=JSON.stringify(p)
     try{
       if(p.folder)for(const file of describeInputs){
-        const s=fs.statSync(path.join(p.folder,file),{bigint:true,throwIfNoEntry:false})
+        const full=path.join(p.folder,file)
+        const s=fs.statSync(full,{bigint:true,throwIfNoEntry:false})
         signature+='|'+(s?[s.ino,s.size,s.mtimeNs,s.ctimeNs].join(','):'')
+        if(describeListings.has(file))signature+='|'+JSON.stringify(entries(full).map(e=>[e.name,!!e.isFile(),!!e.isDirectory()]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))
       }
     }catch{
       cache.delete(key)

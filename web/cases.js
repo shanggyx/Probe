@@ -14,6 +14,8 @@ function editCases(){
       '<div class="caseFields"><label>模块相对路径<input id="caseFile" placeholder="src/total.cjs" maxlength="240"></label>'+
       '<label>函数名（默认导出留空）<input id="caseName" placeholder="total" maxlength="78"></label></div>'+
       '<label>样例数组<textarea id="caseExamples" rows="3" maxlength="16384" spellcheck="false" placeholder="'+esc('[{"args":[2,3],"expected":5}]')+'"></textarea></label>'+
+      '<label>额外测试依据（选填）<textarea id="caseEvidence" rows="2" maxlength="16384" spellcheck="false" placeholder="tests/fixture.json"></textarea></label>'+
+      '<p class="muted">动态加载的驱动、夹具等每行填写一个项目相对路径。不要填写待修源码或每次运行生成的输出。</p>'+
       btn('casePreview','预览测试代码')+'<div id="caseSource" hidden></div></details>':'')+
     '<p id="caseMessage" role="alert"></p></section>'+
     '<div class="actions">'+btn('close','关闭')+btn('caseCopy','复制步骤','','','disabled')+
@@ -26,7 +28,7 @@ function editCases(){
     button('caseCopy').disabled=!on
     if(canWrite)button('caseUse').disabled=!on
   }
-  const payload=()=>({file:$('caseFile').value,name:$('caseName').value,examples:$('caseExamples').value})
+  const payload=()=>({file:$('caseFile').value,name:$('caseName').value,evidenceFiles:$('caseEvidence').value.split(/\r?\n/).map(f=>f.trim()).filter(Boolean),examples:$('caseExamples').value})
   const reveal=el=>el.scrollIntoView({block:'nearest'})
   function reset(){
     rev++
@@ -53,7 +55,8 @@ function editCases(){
         if(!alive()||current!==rev)return
         spec=result
         const list=$('caseList')
-        list.innerHTML=result.cases.map(c=>'<article><b>'+esc(c.name)+'</b><div>'+esc(c.steps)+'<p>预期 · '+esc(c.expect)+'</p></div></article>').join('')
+        list.innerHTML=result.cases.map(c=>'<article><b>'+esc(c.name)+'</b><div><small class="muted">'+esc(c.origin)+'</small><br>'+esc(c.steps)+'<p>预期 · '+esc(c.expect)+'</p></div></article>').join('')
+        list.innerHTML+='<p class="muted">'+esc(result.review)+'</p>'
         list.hidden=false
         status.textContent=result.topic+' · 3 条手动用例，尚未运行'
         toggle(true);reveal(list)
@@ -76,6 +79,7 @@ function editCases(){
         if(!alive()||current!==rev)return
         preview=result
         source.innerHTML='<p class="wrap">'+esc(target.folder)+' / <b>'+esc(result.filename)+'</b></p>'+
+          '<p class="wrap">验收依据 · 测试入口'+(result.evidenceFiles.length?'、'+result.evidenceFiles.map(f=>esc(f)).join('、'):'')+'</p>'+
           '<pre tabindex="0">'+esc(result.source)+'</pre><p class="muted">将新建 1 个测试文件，共 '+result.count+' 条样例。不会覆盖原文件，也不会自动运行。</p>'+
           btn('caseAdd','确认新建测试文件','','primary')
         source.hidden=false;reveal(source)

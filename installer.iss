@@ -70,7 +70,7 @@ begin
   if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.shanggyx.Probe_is1', 'InstallLocation', Registered) then exit;
   if CompareText(AddBackslash(Registered), Folder) <> 0 then exit;
   if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.shanggyx.Probe_is1', 'DisplayVersion', Version) then exit;
-  if not ((Version = '0.6.3') or (Version = '0.6.4') or (Version = '0.6.5') or (Version = '0.6.6') or (Version = '0.6.7') or (Version = '0.6.8') or (Version = '{#AppVersion}')) then exit;
+  if not ((Version = '0.6.3') or (Version = '0.6.4') or (Version = '0.6.5') or (Version = '0.6.6') or (Version = '0.6.7') or (Version = '0.6.8') or (Version = '0.6.9') or (Version = '{#AppVersion}')) then exit;
   if GetIniString('Setup', 'Installed', '', Folder+'Probe.install.ini') <> '1' then exit;
   if not FileExists(Folder+'Probe.exe') then exit;
   Launcher := GetSHA256OfFile(Folder+'Probe.exe');
@@ -80,6 +80,7 @@ begin
      (CompareText(Launcher, 'DFFBED7685BD928FFCDA045C8A36D5D438A26FA483A5E146C7FA9F476801A7F1') <> 0) and
      (CompareText(Launcher, 'A99F3D022D2E771FF9453F940C3EA808068A98F7CE28F513B34289F649AA2114') <> 0) and
      (CompareText(Launcher, '592AB1CC32D2FAE208C7FEB2633F48033479A484DAA21B4CF5B038FE76223277') <> 0) and
+     (CompareText(Launcher, '5238DA37B7E3911C7C4B8058B46E082F760D39EF5ACA28B16F561EEA606C25F1') <> 0) and
      (CompareText(Launcher, '{#LauncherHash}') <> 0) then exit;
   if not FileExists(ExpandConstant('{tmp}\runtime.sha256')) then ExtractTemporaryFile('runtime.sha256');
   if not LoadStringsFromFile(ExpandConstant('{tmp}\runtime.sha256'), Lines) or (GetArrayLength(Lines)<10) then exit;

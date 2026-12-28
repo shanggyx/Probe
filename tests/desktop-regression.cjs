@@ -36,6 +36,7 @@ async function main(){
     app=await _electron.launch({executablePath,args,env,timeout:25000})
     assert.equal(await app.evaluate(({app})=>app.getPath('userData')),profile)
     const p=await app.firstWindow()
+    await require('./background.cjs')(app)
     p.setDefaultTimeout(12000)
     p.on('pageerror',e=>failures.push(e.message))
     const control=(op,id)=>p.locator('[data-do="'+op+'"]'+(id?'[data-id="'+id+'"]':'')+':visible').first()

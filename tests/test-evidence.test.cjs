@@ -3,6 +3,45 @@ const {test}=require('node:test'),assert=require('node:assert/strict')
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os')
 const {createEvidence}=require('../test-evidence.cjs')
 const {execute,prompt}=require('../engine.cjs')
+
+test('普通巡检中驱动自改不能作为通过凭证',async t=>{
+ const {run,write}=fixture(t)
+ run.mode='suite'
+ run.items[0].status='queued'
+ write('tests/original.test.cjs',"require('node:test')('exercise',()=>require('../drive.cjs')())")
+ write('drive.cjs',"module.exports=()=>require('node:fs').appendFileSync(__filename,'\\n// changed')")
+ await execute(run,new AbortController().signal,()=>{})
+ assert.equal(run.items[0].status,'blocked')
+ assert.match(run.items[0].output,/驱动/)
+ assert.equal(run.items[0].proof,null)
+})
+test('已有入口识别相对驱动、嵌套夹具和清单指定的动态测试脚本，忽略产品和输出',t=>{
+ const {run,write}=fixture(t)
+ const main=run.items[0].file
+ write(main,"import {exercise} from '../drive.cjs'\n// require('../ignored-driver.js')\nexercise()")
+ write('drive.cjs',"require('./fixtures/input.json');require('./src/helper.js');require('./src/feature.js')")
+ write('fixtures/input.json','{}')
+ write('src/helper.js','code')
+ write('scripts/headless.cjs','run')
+ write(main+'.evidence.json',JSON.stringify(['scripts/headless.cjs']))
+ for(const f of ['drive.cjs','fixtures/input.json','scripts/headless.cjs',main+'.evidence.json']){
+  const guard=createEvidence(run)
+  assert.equal(run.verification.count,5)
+  write('src/feature.js','different')
+  write('src/helper.js','different')
+  write('observed.json','[]')
+  guard('业务修复')
+  const file=path.join(run.folder,f),before=fs.readFileSync(file)
+  fs.appendFileSync(file,'\n')
+  assert.throws(()=>guard('复测前'),/需核对/)
+  fs.writeFileSync(file,before)
+ }
+ for(const input of ['../other','absent','src']){
+  write(main+'.evidence.json',JSON.stringify([input]))
+  assert.throws(()=>createEvidence(run),/无法核对/)
+ }
+})
+
 function fixture(t,kind='test',entry='tests/original.test.cjs'){
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'probe-evidence-'))
   t.after(()=>fs.rmSync(folder,{recursive:true,force:true}))

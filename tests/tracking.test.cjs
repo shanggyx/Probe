@@ -4,6 +4,27 @@ const path=require('node:path'),os=require('node:os'),fs=require('node:fs')
 const {setTimeout:wait}=require('node:timers/promises')
 const {createApp}=require('../workspace.cjs')
 const locate=require('../web/match.js')
+
+test('旧工单没有摘要或只记录入口时，不用新结果覆盖人工核对要求',async t=>{
+ const {root,folder,start,run}=setup(t)
+ fs.writeFileSync(path.join(folder,'submit.test.cjs'),"require('node:assert/strict').equal(require('./drive.cjs'),1)")
+ fs.writeFileSync(path.join(folder,'drive.cjs'),"module.exports=require('./submit.cjs')")
+ await run()
+ const file=path.join(root,'workspace.json'),db=JSON.parse(fs.readFileSync(file))
+ fs.writeFileSync(path.join(folder,'submit.cjs'),'module.exports=1')
+ for(const proof of [undefined,'a'.repeat(64)]){
+   db.issues[0].proof=proof
+   fs.writeFileSync(file,JSON.stringify(db))
+   const reopened=createApp(root),id=reopened.action('start',start)
+   while(reopened.isBusy())await wait(25)
+   assert.equal(reopened.action('run',id).items[0].status,'pass')
+   const issue=reopened.action('state').issues[0]
+   assert.equal(issue.state,'待处理')
+   assert.match(issue.reviewReason,/核对/)
+   assert.equal(issue.proof,proof)
+ }
+})
+
 function setup(t){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'probe-tracking-'))
   const folder=path.join(root,'app'),other=path.join(root,'unrelated')

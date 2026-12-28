@@ -375,6 +375,7 @@ async function execute(run,signal,save,gate){
       c.status='running';c.start=Date.now();save()
       try{
         const stage=c.kind!=='agent'?'复测':c.key==='repair'?'修复':'排查'
+        if(c.evidenceError)throw Error(c.evidenceError)
         verify?.(stage+'前')
         c.status=await perform(run,c,signal,verify)
         verify?.(stage+'后')

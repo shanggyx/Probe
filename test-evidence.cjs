@@ -52,6 +52,81 @@ function fileDigest(root,relative){
     return hash.digest('hex')
   }finally{fs.closeSync(fd)}
 }
+// Test dependencies only. Never import code or traverse the product module graph.
+const productDir=/^(?:src|lib|app|ui|web|desktop)\//i
+const testDir=/(?:^|\/)(?:tests?|__tests__|fixtures?|__fixtures__)\//i
+const supportPath=/(?:^|\/)(?:__tests__|tests?|__fixtures__|fixtures?|drivers?|test-helpers|test-utils|helpers|mocks?)\/|(?:^|[\/._-])(?:drive|driver|fixture|harness|mock|test[-_]?helper|helper)s?(?:[._-]|$)/i
+const script=/\.[cm]?[jt]sx?$/i
+function declared(list){
+  if(!Array.isArray(list)||list.length>64)throw Error('请逐行填写最多 64 个测试依据文件')
+  return [...new Set(list.map(f=>{
+    if(typeof f!=='string'||!f.trim()||f.length>320||/[\x00-\x1f]/.test(f))throw Error('测试依据文件路径无效')
+    return f.trim().replaceAll('\\','/')
+  }))].sort()
+}
+function localImports(text){
+  // Skip comments, ordinary string literals and templates, including generated JSON samples.
+  const tokens=/\/\/[^\n]*|\/\*[\s\S]*?\*\/|\b(?:require\s*\(|import\s*\(?|from\b)\s*(['"])(\.\.?\/[^'"\\\r\n]+)\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60/g
+  return [...text.matchAll(tokens)].map(m=>m[2]).filter(Boolean)
+}
+function dependencies(root,entries,virtual){
+  const queue=new Set(entries),extra=new Set()
+  const add=f=>{
+    if(queue.has(f))return
+    if(extra.size>=256)throw Error('测试关联文件过多')
+    extra.add(f)
+    queue.add(f)
+  }
+  for(const file of queue){
+    if(!script.test(file))continue
+    const entry=entries.has(file)
+    if(entry){
+      const side=file+'.evidence.json'
+      // Validate the entry's parent before looking beside it.
+      if(!virtual)inputFile(root,file)
+      if(fs.lstatSync(path.join(root,side),{throwIfNoEntry:false})){
+        const full=inputFile(root,side),st=fs.statSync(full)
+        if(!st.isFile()||st.size>32768)throw Error('无效的测试依据清单')
+        add(side)
+        declared(JSON.parse(fs.readFileSync(full,'utf8').replace(/^\uFEFF/,''))).forEach(add)
+      }
+    }
+    let text=virtual&&entry?virtual:null
+    if(text===null){
+      const full=inputFile(root,file),st=fs.statSync(full)
+      if(!st.isFile())throw Error('测试文件不可读')
+      if(st.size>1024*1024)continue // Large bundles can supply an explicit sidecar.
+      text=fs.readFileSync(full,'utf8')
+    }
+    const meta=text.match(/^\/\/ probe-evidence: (.+)$/m)
+    if(meta)declared(JSON.parse(meta[1])).forEach(add)
+    for(const spec of localImports(text)){
+      const relative=path.posix.join(path.posix.dirname(file),spec)
+      if(!supportPath.test(relative)||(productDir.test(relative)&&!testDir.test(relative)))continue
+      if(path.posix.extname(relative)){add(relative);continue}
+      // Only probe paths after validating every parent. Never resolve through node_modules.
+      const choices=[relative,...['.js','.json','.cjs','.mjs','.ts'].map(s=>relative+s)]
+      let resolved
+      for(const name of choices){
+        try{
+          const st=fs.statSync(inputFile(root,name))
+          if(st.isFile()){resolved=name;break}
+          if(name===relative&&st.isDirectory())choices.push(relative+'/index.js',relative+'/index.json')
+        }catch(e){if(e.code!=='ENOENT')throw e}
+      }
+      if(!resolved)throw Error('找不到测试驱动或夹具')
+      add(resolved)
+    }
+  }
+  return [...extra].sort()
+}
+function previewEvidence(folder,name,source){
+  const root=fs.realpathSync.native(folder)
+  try{
+    const paths=dependencies(root,new Set([name]),source)
+    return {paths,stamp:digest(JSON.stringify(paths.map(f=>[f,fileDigest(root,f)])))}
+  }catch{throw Error('请核对测试依据。驱动与夹具必须是项目内可读取的普通文件，不支持链接、越界或无效的清单。')}
+}
 function inputs(root,items){
   const refs=new Set(),types=new Set(items.map(x=>x.kind))
   for(const c of items)if(c.kind==='node'||c.kind==='test')refs.add(c.file)
@@ -75,6 +150,7 @@ function inputs(root,items){
       }
     }
   }
+  for(const f of dependencies(root,refs))refs.add(f)
   return [...refs].sort()
 }
 function capture(run){
@@ -122,6 +198,10 @@ function trackChecks(run){
     try{return capture({folder:run.folder,items:[group[0]]}).hash}catch{return null}
   }
   const hashes=new Map([...groups].map(([k,g])=>[k,fingerprint(g)]))
+  for(const [k,g] of groups)if(!hashes.get(k))for(const item of g){
+    item.proof=null
+    item.evidenceError='无法核对测试入口、驱动、夹具或依据清单，请检查路径和文件后复测。'
+  }
   return ()=>{
     for(const [k,g] of groups){
       const stamp=hashes.get(k)
@@ -129,10 +209,11 @@ function trackChecks(run){
         for(const item of g)item.proof=stamp
       }else for(const item of g)if(['pass','fail'].includes(item.status)){
         item.proof=null
-        item.output+='\n原测试在运行中发生变化或无法读取，请检查后复测。'
+        item.evidenceError='原测试、驱动或夹具在运行中变化或无法读取，请核对后复测。'
+        item.output+='\n'+item.evidenceError
         if(item.status==='pass')item.status='blocked'
       }
     }
   }
 }
-module.exports={createEvidence,trackChecks,blankEntry,emptyNodeSuite}
+module.exports={declared,previewEvidence,createEvidence,trackChecks,blankEntry,emptyNodeSuite}

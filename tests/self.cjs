@@ -10,10 +10,14 @@ async function main(){
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'probe-self-'))
   const env={...process.env}
   delete env.ELECTRON_RUN_AS_NODE
+  const flags=env.PROBE_TEST_BACKGROUND==='1'?['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']:[]
   const app=await _electron.launch({executablePath:packaged?path.resolve(binary):require('electron'),
-    args:['--user-data-dir='+profile,...(packaged?[]:[source])],env,timeout:25000})
+    args:[...flags,'--user-data-dir='+profile,...(packaged?[]:[source])],env,timeout:25000})
+  let diagnostics=''
+  app.process().stderr?.on('data',chunk=>{diagnostics=(diagnostics+chunk).slice(-3000)})
   try{
     const p=await app.firstWindow(),errors=[]
+    await require('./background.cjs')(app)
     p.on('pageerror',e=>errors.push(e.message))
     p.setDefaultTimeout(15000)
     assert.equal(await app.evaluate(({app})=>app.getPath('userData')),profile)
@@ -23,6 +27,7 @@ async function main(){
     await p.fill('#folder',source)
     await p.fill('#aliases','探针自测')
     await click('saveProject')
+    await p.waitForSelector('#modal',{state:'hidden'})
     await p.waitForSelector('[data-key="test:tests/app.test.cjs"]')
     await p.fill('#request','探针自测')
     await p.selectOption('#rounds',rounds)
@@ -32,11 +37,12 @@ async function main(){
     await p.waitForSelector('#logtext')
     const file=path.join(profile,'workspace.json')
     const deadline=Date.now()+90000*Number(rounds)
-    while(JSON.parse(fs.readFileSync(file,'utf8')).runs[0].status==='running'){
+    // Use the same status API as the UI. Read the saved snapshot only after the final write.
+    while(await p.evaluate(async()=>!!(await window.probe.action('ping')).id)){
       assert(Date.now()<deadline,'Probe self-test timed out')
       await new Promise(resolve=>setTimeout(resolve,500))
     }
-    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus())
+    if(process.env.PROBE_TEST_BACKGROUND!=='1')await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus())
     await p.waitForSelector('[data-do=again]',{timeout:10000}).catch(async error=>{
       console.error('Missing completion UI',errors,await p.locator('body').innerText())
       throw error
@@ -44,7 +50,7 @@ async function main(){
     const {runs:[r],issues}=JSON.parse(fs.readFileSync(file,'utf8'))
     assert.equal(r.folder,source)
     assert.equal(r.items.length,picked.length*Number(rounds))
-    const out=path.join(source,'.local','self-'+Date.now())
+    const out=path.join(process.env.PROBE_SELF_OUTPUT||path.join(source,'.local'),'self-'+Date.now())
     fs.mkdirSync(out,{recursive:true})
     fs.copyFileSync(file,path.join(out,'workspace.json'))
     await p.screenshot({path:path.join(out,'result.png'),fullPage:true})
@@ -52,7 +58,7 @@ async function main(){
     for(const c of r.items)console.log(c.round,c.key,c.status,c.ms+' ms',c.status==='pass'?c.output.match(/ℹ tests \d+/)?.[0]||'':c.output.slice(-1350))
     console.log('Issues:',issues.map(i=>[i.title,i.frequency,i.failed,i.count]))
     assert.deepEqual(errors,[])
-    assert.equal(r.status,'done')
+    assert.equal(r.status,'done',diagnostics||'Unexpected run status: '+r.status)
     assert(r.items.every(c=>c.status==='pass'),'Some checks did not pass')
   }finally{
     await app.close()

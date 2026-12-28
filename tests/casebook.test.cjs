@@ -4,6 +4,89 @@ const path=require('node:path'),os=require('node:os'),fs=require('node:fs')
 const {setTimeout:wait}=require('node:timers/promises')
 const {createApp}=require('../workspace.cjs')
 const book=require('../casebook.cjs')
+test('中英文主题识别保留独立词、常用词形和口语场景',()=>{
+  const cases={
+    连接与恢复: ["UPDATE","Update timeout","检查update失败","执行 update 后断网","API 断开","更新失败","network unreachable","检查更新","update","update failed","updates","updated","APIs","networks","updating","updater","任务跑到一半断网了","软件一检查更新就没反应"],
+    日期与提醒: ["DATE","clock","日历","date picker","检查date格式","date","日期","reminder","reminders","dates","clocks","我设的提醒昨天响了两遍"],
+    输入响应: ["lag","打字卡顿","typing delay","lagging","中文输入法选词时光标跳到最前面","切换项目之后打字特别慢，输入很卡"],
+    上下文隔离: ["context","cache miss","会话丢失","contexts","caches","换了账号草稿串了"],
+    窗口交互: ["dialog","鼠标消失","hover","dialogs","hovering","右上角的叉点了没反应","弹窗挡住了确定按钮"],
+    文件处理: ["file","folder","search","搜索失败","files","folders","searching","searches","searched","拖入两个文件只出现了一个"],
+    分页: ["翻页","page 2","offset 0","pages","offsets","limits","项目列表第二页漏了两条记录"],
+    重复操作: ["submit","double click","连点两次","submitting","submitted","按两次回车会创建两条任务","表单提交了两遍"],
+    基本行为: ["validate","candidate","profile","flag","rapid","research","unexpected","profiles","flagged","candidates","rapidly"]
+  }
+  for(const [topic,rows] of Object.entries(cases))for(const input of rows){
+    assert.equal(book.design(input).topic,topic,input)
+  }
+})
+
+
+test('保留原场景、条件和往返顺序，衍生测试不能代替原现象',()=>{
+  const text='任务中心，我用主键盘输入没有任何动静，但是用旁边的小数字键盘输入就行，而且再回到主键盘就又可以输入了'
+  const plan=book.design(text)
+  const [first,bounds,restore]=plan.cases
+  assert.match(first.steps,/任务中心.*主键盘 → 小数字键盘 → 主键盘/)
+  assert.match(first.expect,/首次.*无需/)
+  assert.doesNotMatch(first.steps,/长会话|重绘|找文件夹/)
+  assert.match(bounds.steps,/重绘/)
+  assert.match(plan.brief,/人工核对/)
+  assert.equal(restore.origin,'衍生场景')
+  for(const [question,re] of [
+    ['在设置页，先切成深色，再打开预览，返回后又变白了',/设置页.*深色.*预览.*返回/],
+    ['导出页面，选择压缩包，然后断网，再联网重试',/导出页面.*压缩包.*断网.*联网重试/],
+    ['搜索栏，外接键盘失灵，软键盘正常，切回外接键盘恢复',/搜索栏.*外接键盘 → 软键盘 → 外接键盘/]
+  ]){
+    const result=book.design(question,'明确预期')
+    assert.match(result.cases[0].steps,re)
+    assert.equal(result.cases[0].expect,'明确预期')
+    assert(result.brief.startsWith(question))
+  }
+  assert(book.design('长'.repeat(3000),'预'.repeat(600)).brief.length<=6000)
+  assert.equal(book.design('update failed').topic,'连接与恢复')
+})
+test('测试驱动和动态夹具绑定到预览与工单，业务修复不改变依据',async t=>{
+  const {folder,action,args,add,run,write}=setup(t)
+  const set=(f,text)=>fs.writeFileSync(path.join(folder,f),text)
+  const driver="exports.total=(...args)=>require('./累加函数.cjs').total(...args)"
+  set('drive.cjs',driver)
+  set('sample.json','{}')
+  const spec={...args,file:'drive.cjs',evidenceFiles:['sample.json','sample.json']}
+  const draft=action('casePreview',spec)
+  assert.deepEqual(draft.evidenceFiles,['drive.cjs','sample.json'])
+  set('sample.json','[]')
+  assert.throws(()=>action('caseAdd',{...spec,confirm:args.project,hash:draft.hash}),/重新预览/)
+  const {key}=add(spec)
+  const red=await run(key)
+  assert.equal(red.items[0].status,'fail')
+  const issue=()=>action('state').issues.find(i=>i.key===key)
+  assert.equal(issue().state,'待处理')
+  write('exports.total=(a,b)=>a+b')
+  for(const name of ['drive.cjs','sample.json']){
+    fs.appendFileSync(path.join(folder,name),'\n')
+    const result=await run(key)
+    assert.equal(result.items[0].status,'pass')
+    assert.notEqual(result.items[0].proof,red.items[0].proof)
+    assert.match(result.reviewReason,/变化/)
+    assert.equal(issue().state,'待处理')
+    set(name,name==='drive.cjs'?driver:'[]')
+  }
+  const green=await run(key)
+  assert.equal(green.items[0].proof,red.items[0].proof)
+  assert.equal(issue().state,'待验证')
+  fs.unlinkSync(path.join(folder,'sample.json'))
+  assert.equal((await run(key)).items[0].status,'blocked')
+  assert.equal(issue().state,'待处理')
+  assert.match(issue().reviewReason,/夹具/)
+})
+test('显式测试依据拒绝越界、目录、缺失文件与目录联接',t=>{
+  const {folder,action,args}=setup(t)
+  fs.symlinkSync(folder,path.join(folder,'linked'),process.platform==='win32'?'junction':'dir')
+  for(const file of ['../other','sub/../../else','C:\\outside.txt','/outside','linked/累加函数.cjs','missing.txt','bad::stream']){
+    assert.throws(()=>action('casePreview',{...args,evidenceFiles:[file]}),/测试依据/)
+  }
+})
+
 function setup(t){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'probe-cases-'))
   const folder=fs.realpathSync.native(root),file='累加函数.cjs'

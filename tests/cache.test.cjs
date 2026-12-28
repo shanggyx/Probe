@@ -3,6 +3,25 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {describe,createDescribeCache}=require('../catalog.cjs')
 
+test('快速增删和重命名后，缓存用例与实际文件一致',t=>{
+  const p=fixture(t),cached=createDescribeCache()
+  for(const dir of ['test','tests'])fs.mkdirSync(path.join(p.folder,dir))
+  const keys=()=>cached(p).cases.map(c=>c.key)
+  assert.deepEqual(keys(),['check'])
+  for(let i=0;i<48;i++){
+    const dir=['','test/','tests/'][i%3],name=dir+'sample-'+i+'.test.cjs'
+    const file=path.join(p.folder,name)
+    fs.writeFileSync(file,'',{flag:'wx'})
+    assert.deepEqual(keys(),['test:'+name,'check'])
+    if(i%2){
+      fs.renameSync(file,file+'.tmp')
+      assert.deepEqual(keys(),['check'])
+      fs.unlinkSync(file+'.tmp')
+    }else fs.unlinkSync(file)
+    assert.deepEqual(keys(),['check'])
+  }
+})
+
 function fixture(t){
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'probe-cache-'))
   t.after(()=>fs.rmSync(folder,{recursive:true,force:true}))

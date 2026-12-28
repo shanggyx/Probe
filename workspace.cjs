@@ -66,7 +66,7 @@ function createApp(root=local,notify=()=>{}){
       let why=''
       if(!match)why='本次未包含原失败场景，不能据此验收。'
       else if(match.proof!==undefined&&(!issue.proof||match.proof!==issue.proof))
-        why=issue.proof?'用例或测试配置已变化，当前结果不能证明原问题已修复。':'原记录没有可比的用例摘要，请人工核对。'
+        why=issue.proof?'用例、驱动、夹具或测试配置已变化，当前结果不能证明原问题已修复，请人工核对。':'原记录没有可比的用例摘要，请人工核对。'
       if(!why){delete issue.reviewReason;return true}
       issue.reviewReason=why
       run.reviewReason=why
@@ -81,6 +81,15 @@ function createApp(root=local,notify=()=>{}){
       const checks=run.items.filter(c=>c.kind!=='agent')
       const ready=!run.verification?.blocked&&run.status==='done'&&agent?.status==='changed'&&checks.length>0&&checks.every(c=>c.status==='pass')&&checkOriginal(repair,checks)
       repair.state=ready?'待验证':'待处理'
+    }
+    for(const c of run.items){
+      if(!c.evidenceError&&!(run.verification?.blocked&&['test','node','npm','python','go','cargo'].includes(c.kind)))continue
+      const existing=db.issues.find(i=>i.state!=='已关闭'&&sameTarget(i,project)&&i.key===c.key&&(i.variant||1)===(c.variant||1))
+      if(existing){
+        existing.state='待处理'
+        existing.latestRun=run.id
+        existing.reviewReason=run.reviewReason=c.evidenceError||run.verification.message
+      }
     }
     if(run.verification?.blocked)return
     const groups=new Map()
@@ -114,8 +123,8 @@ function createApp(root=local,notify=()=>{}){
         if(run.frequency!=='待确认')issue.manual=true
         if(run.priority==='紧急')issue.priority='紧急'
       }
-      if(stats.failed&&!issue.proof&&c.proof)issue.proof=c.proof
-      if(!stats.failed&&!checkOriginal(issue,group)){
+      if(stats.failed&&issue.run===run.id&&!issue.proof&&c.proof)issue.proof=c.proof
+      if(issue.run!==run.id&&!checkOriginal(issue,group)){
         issue.latestRun=run.id
         issue.state='待处理'
         continue
