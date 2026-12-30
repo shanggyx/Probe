@@ -70,7 +70,7 @@ begin
   if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.shanggyx.Probe_is1', 'InstallLocation', Registered) then exit;
   if CompareText(AddBackslash(Registered), Folder) <> 0 then exit;
   if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.shanggyx.Probe_is1', 'DisplayVersion', Version) then exit;
-  if not ((Version = '0.6.3') or (Version = '0.6.4') or (Version = '0.6.5') or (Version = '0.6.6') or (Version = '0.6.7') or (Version = '0.6.8') or (Version = '0.6.9') or (Version = '{#AppVersion}')) then exit;
+  if not ((Version = '0.6.3') or (Version = '0.6.4') or (Version = '0.6.5') or (Version = '0.6.6') or (Version = '0.6.7') or (Version = '0.6.8') or (Version = '0.6.9') or (Version = '0.6.10') or (Version = '{#AppVersion}')) then exit;
   if GetIniString('Setup', 'Installed', '', Folder+'Probe.install.ini') <> '1' then exit;
   if not FileExists(Folder+'Probe.exe') then exit;
   Launcher := GetSHA256OfFile(Folder+'Probe.exe');

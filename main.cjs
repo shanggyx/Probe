@@ -15,7 +15,9 @@ let win
 // Keep Electron logs, dumps and child process scratch space with the profile.
 function prepareStorage(){
   try{
-    const user=app.getPath('userData')
+    const user=require('./user-paths.cjs').profile('Probe',app.getPath('userData'),'workspace.json')
+    app.setPath('userData',user)
+    app.setPath('sessionData',user)
     fs.mkdirSync(user,{recursive:true})
     const base=fs.realpathSync.native(user)
     const paths={temp:'Temp',crashDumps:'Crashpad',logs:'Logs'}
